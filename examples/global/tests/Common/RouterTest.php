@@ -47,8 +47,21 @@ final class RouterTest extends TestCase
     {
         $router = new Router();
         $router->get('/files/a.txt', fn () => 'exact');
+
+        // Same segment count and slash position as the registered route; only
+        // the literal "." is swapped for a literal "X". This only fails to
+        // match if "." is actually escaped (not left as a regex wildcard).
         $this->expectException(RouteNotFoundException::class);
-        $router->match('GET', '/filesXatxt');
+        $router->match('GET', '/files/aXtxt');
+    }
+
+    public function testLiteralDotInPathSegmentStillMatchesTheLegitimatePath(): void
+    {
+        $router = new Router();
+        $router->get('/files/a.txt', fn () => 'exact');
+        [$handler, $params] = $router->match('GET', '/files/a.txt');
+        $this->assertSame('exact', $handler());
+        $this->assertSame([], $params);
     }
 
     public function testPostRouteDoesNotMatchGet(): void
