@@ -13,6 +13,8 @@ use Nomba\BillsExample\Config\Env;
 use Nomba\BillsExample\Database\Connection;
 use Nomba\BillsExample\Modules\Bills\BillsController;
 use Nomba\BillsExample\Modules\Bills\BillsService;
+use Nomba\BillsExample\Modules\Webhooks\WebhooksController;
+use Nomba\BillsExample\Modules\Webhooks\WebhooksService;
 use Nomba\BillsExample\NombaClient;
 
 $env = Env::load();
@@ -21,6 +23,9 @@ $nomba = NombaClient::make($env);
 
 $billsService = new BillsService($nomba, $db, new Logger('BillsService'));
 $billsController = new BillsController($billsService);
+
+$webhooksService = new WebhooksService($db, new Logger('WebhooksService'));
+$webhooksController = new WebhooksController($webhooksService, $env->nombaWebhookSecret, new Logger('WebhooksService'));
 
 $router = new Router();
 
@@ -43,6 +48,8 @@ $router->get('/v1/bills/data/plans/{network}', fn (array $params): array => $bil
 $router->post('/v1/bills/data', fn (array $params): array => $billsController->buyData($params));
 
 $router->get('/v1/bills/customers/{customerId}/subscriptions', fn (array $params): array => $billsController->getCustomerSubscriptionHistory($params));
+
+$router->post('/v1/webhooks/nomba', fn (array $params): array => $webhooksController->handleNombaWebhook());
 
 $router->get('/health', fn (array $params): array => ['status' => 'ok']);
 
