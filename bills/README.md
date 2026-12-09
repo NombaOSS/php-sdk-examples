@@ -96,8 +96,9 @@ statements) on every boot. Two tables:
 
 - `bill_payments` — one row per bill payment attempt, shared by every biller
   and discriminated by `biller_type` (`electricity`/`cable`/`betting`/
-  `airtime`/`data`, or `unknown` for a webhook that arrives before any local
-  row exists). Keyed on `reference` (the `merchantTxRef` you chose, the
+  `airtime`/`data`, or `null` for a webhook that arrives before any local
+  row exists — the biller type isn't on the webhook payload). Keyed on
+  `reference` (the `merchantTxRef` you chose, the
   idempotency key). `transaction_id` is Nomba's own id, absent on a pending
   result. `status`, `amount` (absent only for `data` purchases, which are
   bought by `productId`), and
@@ -115,7 +116,10 @@ statements) on every boot. Two tables:
 - `GET /v1/bills/electricity/{billId}` refreshes that row's
   `response_payload` with the requery result.
 - A webhook updates the `bill_payments` row by `transaction_id` if one exists,
-  or inserts one if not, so nothing delivered is dropped.
+  or inserts one if not. Every delivery is logged regardless, but an event
+  whose payload carries no `transaction_id` is silently skipped here — it
+  cannot be matched or inserted, so it leaves no `bill_payments` row even
+  though the delivery itself is still recorded.
 
 **Every webhook delivery is also logged**, in `webhook_deliveries`, *before*
 the signature check, so a rejected delivery (`signature_valid = 0`,
@@ -402,18 +406,36 @@ curl http://localhost:43903/v1/bills/customers/1234567890/subscriptions
 **There's no dedicated "customer history" endpoint on the SDK for this.**
 `BillsService::getCustomerSubscriptionHistory` walks the parent account's
 transactions (`iterateParentTransactions()`) and matches on `customerBillerId`
-client-side. It returns up to 5 matches, and stops after scanning
-`SCAN_LIMIT` (500) transactions so one lookup can't page through an account's
-whole history. That cap is a real ceiling: a customer whose most recent bill is
-older than the scan window won't be found. For anything beyond a demo, keep
-your own index of payments by customer (the `bill_payments` table, written to
-from the pay calls and the webhook handler) rather than scanning Nomba's
-transaction list on every lookup.
+client-side. That iterator returns *every* transaction on the parent account
+— transfers, payouts, anything else the account did — not just bill payments,
+so non-bill transactions are scanned (and count against the budget below)
+right alongside bill payments. The method returns up to 5 matches, and stops
+after scanning `SCAN_LIMIT` (500) transactions total, bill-related or not, so
+one lookup can't page through an account's whole history. That cap is a real
+ceiling: a customer whose most recent bill is older than the scan window, or
+whose bills are a small fraction of a busy account's transaction volume,
+won't be found. For anything beyond a demo, keep your own index of payments
+by customer (the `bill_payments` table, written to from the pay calls and the
+webhook handler) rather than scanning Nomba's transaction list on every
+lookup.
 
 ### `POST /v1/webhooks/nomba`
 
 Where Nomba delivers webhook events. Not meant to be called directly — see
 [Webhooks](#webhooks) below.
+
+### `GET /health`
+
+A liveness check, mounted outside the `/v1` prefix. Returns `{"status": "ok"}`
+with a `200` once routing is reached. Like every other route, it's only
+registered after `Env::load()` and `Connection::make()` succeed at boot, so a
+misconfigured `.env` or unreachable database still fails this check too — it
+confirms the app booted and is routing requests, not that Nomba itself is
+reachable.
+
+```bash
+curl http://localhost:43903/health
+```
 
 ## Bill payment outcomes
 
@@ -427,7 +449,7 @@ is an exception, not a callback.
 | success (`onSuccess` fires) | Upserts the `bill_payments` row with `status = 'success'`, stores the transaction id and response, and returns the result |
 | pending (`onPending` fires) | Upserts the row with `status = 'pending'`, storing the transaction id when Nomba returns one. **Wait for the webhook, and never retry under a new `merchantTxRef`.** A requery via `GET /v1/bills/electricity/{billId}` refreshes only the stored `response_payload`; it never changes `status`, so the row stays `pending` until a matching webhook arrives. A webhook can only match this row by `transaction_id`, so a pending result that came back without a transaction id won't be settled by a later webhook: the webhook inserts a separate row and this one stays `pending` |
 | failed (`\Nomba\NombaException` is thrown) | Upserts the row as `status = 'failed'`, logs a warning, and re-throws. The front controller maps it to an error response using the SDK exception's own `status`/`description` |
-| outcome unknown (`\Nomba\OutcomeUnknownException` is thrown) | A timeout, network error, 5xx, or 409 left the true outcome unknown — it may have gone through anyway. Upserts the row as `status = 'unknown'` (never `'failed'`, which would wrongly suggest a retry under a new reference is safe), logs a warning, and re-throws. `public/index.php` maps this to a `202`, telling the caller not to retry under a new reference until the webhook or a requery confirms what happened |
+| outcome unknown (`\Nomba\OutcomeUnknownException` is thrown) | A timeout, network error, 5xx, or 409 left the true outcome unknown — it may have gone through anyway. Upserts the row as `status = 'unknown'` (never `'failed'`, which would wrongly suggest a retry under a new reference is safe), logs a warning, and re-throws. `public/index.php` maps this to a `202`, telling the caller not to retry under a new reference. Note that neither of the usual settling paths is guaranteed here: a requery (`GET /v1/bills/electricity/{billId}`) never updates `status`, only `response_payload`, and a webhook can only match this row by `transaction_id` — which an unknown-outcome result may never have received. In that case the row simply stays `unknown` until you check with Nomba support or your own reconciliation |
 
 Both callbacks are always supplied, so `\Nomba\UnconfirmedOutcomeException`
 can't come out of these calls. `public/index.php` still catches it defensively
@@ -448,9 +470,12 @@ two event types:
 
 Any other event type is logged as unhandled. Bill payment webhooks carry no
 `merchantTxRef`, so matching is on `transaction_id` only. If no row matches, a
-new one is inserted with `biller_type = 'unknown'` so nothing delivered is lost.
-Because the lookup is by transaction id, a repushed event updates the same row
-rather than creating a duplicate.
+new one is inserted with `biller_type = null`. Every delivery is logged in
+`webhook_deliveries` regardless, but an event missing a `transaction_id`
+cannot be matched to a bill payment, so `upsertFromWebhook` skips it silently
+— the delivery row survives, but no `bill_payments` row is created or
+updated for it. Because the lookup is by transaction id, a repushed event
+updates the same row rather than creating a duplicate.
 
 To receive real webhooks locally:
 
@@ -485,6 +510,26 @@ src/
         └── WebhooksService.php
 public/
 └── index.php                    # front controller: route table + dispatch
+tests/                           # PHPUnit tests, mirroring the src/ tree
+├── Common/
+│   ├── LoggerTest.php
+│   ├── ResponseTest.php
+│   └── RouterTest.php
+├── Config/
+│   └── EnvTest.php
+├── Database/
+│   └── ConnectionTest.php
+├── Modules/
+│   ├── Bills/
+│   │   ├── BillsControllerTest.php
+│   │   └── BillsServiceTest.php
+│   └── Webhooks/
+│       ├── WebhooksControllerTest.php
+│       └── WebhooksServiceTest.php
+└── NombaClientTest.php
+phpunit.xml                      # PHPUnit configuration
+phpstan.neon                     # PHPStan configuration
+.env.example                     # template for .env
 ```
 
 ## Logging
