@@ -8,6 +8,8 @@ use Nomba\BillsExample\Common\Logger;
 
 final class BillsService
 {
+    private const SCAN_LIMIT = 500;
+
     public function __construct(
         private readonly \Nomba\Nomba $nomba,
         private readonly \PDO $db,
@@ -75,6 +77,32 @@ final class BillsService
     public function buyData(array $params): mixed
     {
         return $this->executePayment('data', fn (array $options) => $this->nomba->data->buyData($params, $options), $params);
+    }
+
+    // There's no server-side "list this customer's past bills" endpoint, so this scans recent
+    // parent-account transactions client-side and matches on customerBillerId (the meter, smartcard,
+    // betting account or phone number the payment went to) -- mirrors the Node reference exactly.
+    // ponytail: capped scan, not indexed by customer; swap for your own DB of past payments
+    // (e.g. bill_payments, keyed by customerId) if this needs to be fast or complete.
+    public function getCustomerSubscriptionHistory(string $customerId, int $maxResults = 5): array
+    {
+        $matches = [];
+        $scanned = 0;
+
+        foreach ($this->nomba->transactions->iterateParentTransactions() as $txn) {
+            $scanned++;
+            if (($txn['customerBillerId'] ?? null) === $customerId) {
+                $matches[] = $txn;
+                if (count($matches) >= $maxResults) {
+                    break;
+                }
+            }
+            if ($scanned >= self::SCAN_LIMIT) {
+                break;
+            }
+        }
+
+        return $matches;
     }
 
     public function getBillDetails(string $billId): ?array

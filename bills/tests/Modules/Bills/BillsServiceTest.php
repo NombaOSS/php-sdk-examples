@@ -331,6 +331,74 @@ final class BillsServiceTest extends TestCase
         $this->assertSame(0, (int) $count);
     }
 
+    public function testGetCustomerSubscriptionHistoryReturnsMatchingTransactions(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse([
+            'results' => [
+                ['customerBillerId' => 'meter-123', 'id' => 'txn-1'],
+                ['customerBillerId' => 'meter-999', 'id' => 'txn-2'],
+                ['customerBillerId' => 'meter-123', 'id' => 'txn-3'],
+            ],
+            'cursor' => '',
+        ]);
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->getCustomerSubscriptionHistory('meter-123');
+
+        $this->assertCount(2, $result);
+        $this->assertSame('txn-1', $result[0]['id']);
+        $this->assertSame('txn-3', $result[1]['id']);
+    }
+
+    public function testGetCustomerSubscriptionHistoryStopsAtMaxResults(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $results = array_fill(0, 10, ['customerBillerId' => 'x']);
+        $nomba = $this->nombaWithQueuedResponse(['results' => $results, 'cursor' => '']);
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->getCustomerSubscriptionHistory('x', maxResults: 2);
+
+        $this->assertCount(2, $result);
+    }
+
+    public function testGetCustomerSubscriptionHistoryStopsAtScanLimit(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $results = array_fill(0, 600, ['customerBillerId' => 'no-match']);
+
+        $tokenResponse = [200, json_encode(['code' => '00', 'description' => 'Success', 'data' => [
+            'businessId' => 'b',
+            'access_token' => 't',
+            'refresh_token' => 'r',
+            'expiresAt' => gmdate('Y-m-d\TH:i:s\Z', time() + 1800),
+        ]])];
+        $pageResponse = [200, json_encode(['code' => '00', 'description' => 'ok', 'data' => ['results' => $results, 'cursor' => '']])];
+
+        $queue = [$tokenResponse];
+        $callCount = 0;
+        $nomba = new \Nomba\Nomba(
+            clientId: 'cid',
+            clientSecret: 'secret',
+            accountId: 'acc-1',
+            tokenStore: new MemoryTokenStore(),
+            retryDelayMs: 0,
+            transport: function () use (&$queue, $pageResponse, &$callCount): array {
+                $callCount++;
+                return $queue ? array_shift($queue) : $pageResponse;
+            },
+        );
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->getCustomerSubscriptionHistory('meter-123');
+
+        $this->assertSame([], $result);
+        // 1 token call + 1 page call: cursor "" means the generator never asks for a next page,
+        // so the scan cap is what stops the loop, not the number of HTTP calls available.
+        $this->assertSame(2, $callCount);
+    }
+
     /**
      * Builds a \Nomba\Nomba with a scripted transport: the first call answers a token issue, every
      * subsequent call answers {"code":$responseCode,"description":"ok","data":$data} with the given
