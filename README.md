@@ -14,6 +14,10 @@ Each example is a self-contained app in its own top-level folder, with:
 
 CI installs each example with `composer install --no-scripts` on PHP 8.3, 8.4 and 8.5, runs `composer audit`, then runs its `lint`, `analyse` and `test` Composer scripts if it defines them.
 
+## Examples
+
+- [`global`](global) — Global Collections (DRC mobile-money inflows) and Global Payout (multi-currency wallets, FX rates, cross-border transfer/exchange), plus webhook handling applied to payout settlement.
+
 ## Credentials
 
 Examples read Nomba credentials from environment variables. Use **sandbox** credentials from the Nomba dashboard, and never commit a `.env` file, real keys or account IDs. CI never has access to Nomba credentials.
