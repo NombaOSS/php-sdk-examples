@@ -14,6 +14,10 @@ Each example is a self-contained app in its own top-level folder, with:
 
 CI installs each example with `composer install --no-scripts` on PHP 8.3, 8.4 and 8.5, runs `composer audit`, then runs its `lint`, `analyse` and `test` Composer scripts if it defines them.
 
+## Examples
+
+- [`webhooks`](webhooks) — Bank transfers (lookup → initiate → requery) and verifying/handling the webhooks Nomba sends back about them.
+
 ## Credentials
 
 Examples read Nomba credentials from environment variables. Use **sandbox** credentials from the Nomba dashboard, and never commit a `.env` file, real keys or account IDs. CI never has access to Nomba credentials.
