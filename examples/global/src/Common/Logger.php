@@ -20,10 +20,11 @@ final class Logger
         echo $this->format('WARN', $message) . PHP_EOL;
     }
 
-    // Written to STDERR so error output stays separate from request/log output.
+    // error_log() keeps error output separate from request/log output, and unlike STDERR
+    // works under every SAPI (STDERR is undefined under PHP's built-in cli-server workers).
     public function error(string $message): void
     {
-        fwrite(STDERR, $this->format('ERROR', $message) . PHP_EOL);
+        error_log($this->format('ERROR', $message));
     }
 
     private function format(string $level, string $message): string
