@@ -38,6 +38,20 @@ final class BillsServiceTest extends TestCase
         'merchantTxRef' => 'ref-1',
     ];
 
+    private const AIRTIME_PARAMS = [
+        'phoneNumber' => '08010000000',
+        'network' => 'mtn',
+        'amount' => 500,
+        'merchantTxRef' => 'ref-1',
+    ];
+
+    private const DATA_PARAMS = [
+        'productId' => 'plan-1',
+        'phoneNumber' => '08010000000',
+        'network' => 'mtn',
+        'merchantTxRef' => 'ref-1',
+    ];
+
     public function testPayElectricityBillPersistsSuccessAndReturnsResult(): void
     {
         $pdo = Connection::make(':memory:');
@@ -189,6 +203,103 @@ final class BillsServiceTest extends TestCase
             $this->assertSame('betting', $row['biller_type']);
             $this->assertSame('failed', $row['status']);
             $this->assertNull($row['transaction_id']);
+        }
+    }
+
+    public function testBuyAirtimePersistsSuccessAndReturnsResult(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse(['id' => 'txn-1', 'status' => 'SUCCESS'], responseCode: '00');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->buyAirtime(self::AIRTIME_PARAMS);
+
+        $this->assertSame('txn-1', $result['id']);
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('airtime', $row['biller_type']);
+        $this->assertSame('success', $row['status']);
+        $this->assertSame('txn-1', $row['transaction_id']);
+    }
+
+    public function testBuyAirtimePersistsPendingWithoutThrowing(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse(['id' => 'txn-2', 'status' => 'PENDING_BILLING'], responseCode: '201');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->buyAirtime(['merchantTxRef' => 'ref-2'] + self::AIRTIME_PARAMS);
+
+        $this->assertSame('txn-2', $result['id']);
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-2'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('airtime', $row['biller_type']);
+        $this->assertSame('pending', $row['status']);
+        $this->assertSame('txn-2', $row['transaction_id']);
+    }
+
+    public function testBuyAirtimePersistsFailedAndRethrows(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedErrorResponse(status: 400, code: '01', description: 'Invalid phone number');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $this->expectException(\Nomba\NombaException::class);
+        try {
+            $service->buyAirtime(self::AIRTIME_PARAMS);
+        } finally {
+            $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+            $this->assertSame('airtime', $row['biller_type']);
+            $this->assertSame('failed', $row['status']);
+            $this->assertNull($row['transaction_id']);
+        }
+    }
+
+    public function testBuyDataPersistsSuccessAndReturnsResult(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse(['id' => 'txn-1', 'status' => 'SUCCESS'], responseCode: '00');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->buyData(self::DATA_PARAMS);
+
+        $this->assertSame('txn-1', $result['id']);
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('data', $row['biller_type']);
+        $this->assertSame('success', $row['status']);
+        $this->assertSame('txn-1', $row['transaction_id']);
+        $this->assertNull($row['amount']);
+    }
+
+    public function testBuyDataPersistsPendingWithoutThrowing(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse(['id' => 'txn-2', 'status' => 'PENDING_BILLING'], responseCode: '201');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->buyData(['merchantTxRef' => 'ref-2'] + self::DATA_PARAMS);
+
+        $this->assertSame('txn-2', $result['id']);
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-2'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('data', $row['biller_type']);
+        $this->assertSame('pending', $row['status']);
+        $this->assertSame('txn-2', $row['transaction_id']);
+        $this->assertNull($row['amount']);
+    }
+
+    public function testBuyDataPersistsFailedAndRethrows(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedErrorResponse(status: 400, code: '01', description: 'Invalid productId');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $this->expectException(\Nomba\NombaException::class);
+        try {
+            $service->buyData(self::DATA_PARAMS);
+        } finally {
+            $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+            $this->assertSame('data', $row['biller_type']);
+            $this->assertSame('failed', $row['status']);
+            $this->assertNull($row['transaction_id']);
+            $this->assertNull($row['amount']);
         }
     }
 

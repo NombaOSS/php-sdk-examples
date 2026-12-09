@@ -62,6 +62,21 @@ final class BillsService
         return $this->executePayment('betting', fn (array $options) => $this->nomba->betting->payBetting($params, $options), $params);
     }
 
+    public function buyAirtime(array $params): mixed
+    {
+        return $this->executePayment('airtime', fn (array $options) => $this->nomba->airtime->buyAirtime($params, $options), $params);
+    }
+
+    public function listDataPlans(string $network): ?array
+    {
+        return $this->nomba->billData->getDataPlans($network);
+    }
+
+    public function buyData(array $params): mixed
+    {
+        return $this->executePayment('data', fn (array $options) => $this->nomba->data->buyData($params, $options), $params);
+    }
+
     public function getBillDetails(string $billId): ?array
     {
         $result = $this->nomba->requery->fetchParentTransaction(['merchantTxRef' => $billId]);
