@@ -1,27 +1,29 @@
-# examples/bills Implementation Plan
+# bills Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build `examples/bills`, a standalone PHP example app demonstrating `nomba/nomba-php-sdk`'s five bill-payment billers (electricity, cable TV, betting, airtime, data) and the asynchronous webhooks Nomba sends back about them.
+**Goal:** Build `bills`, a standalone PHP example app demonstrating `nomba/nomba-php-sdk`'s five bill-payment billers (electricity, cable TV, betting, airtime, data) and the asynchronous webhooks Nomba sends back about them.
 
-**Architecture:** Same plain-PHP (no framework) structure as `examples/global` and `examples/webhooks`: a hand-rolled `Common\Router`, PDO/SQLite via an idempotent `schema.sql`, `Config\Env` for env loading/validation, a single `public/index.php` front controller, and a `Modules/<Domain>/<Domain>Controller` → `<Domain>Service` split. `Common/`, `Config/Env.php`, `Database/Connection.php` and `NombaClient.php` are copied verbatim from `examples/webhooks` (its exact already-reviewed versions — see Global Constraints). Two new modules: `Modules/Bills` (all five billers, one `bill_payments` table discriminated by a `biller_type` column) and `Modules/Webhooks` (adapted from `examples/webhooks`'s module for `payment_success`/`payment_failed` events).
+**Architecture:** Same plain-PHP (no framework) structure as `global` and `webhooks`: a hand-rolled `Common\Router`, PDO/SQLite via an idempotent `schema.sql`, `Config\Env` for env loading/validation, a single `public/index.php` front controller, and a `Modules/<Domain>/<Domain>Controller` → `<Domain>Service` split. `Common/`, `Config/Env.php`, `Database/Connection.php` and `NombaClient.php` are copied verbatim from `webhooks` (its exact already-reviewed versions — see Global Constraints). Two new modules: `Modules/Bills` (all five billers, one `bill_payments` table discriminated by a `biller_type` column) and `Modules/Webhooks` (adapted from `webhooks`'s module for `payment_success`/`payment_failed` events).
 
 **Tech Stack:** PHP 8.1+, `nomba/nomba-php-sdk` ^1.0, PDO SQLite, PHPUnit, PHPStan. No framework, no dependencies beyond the SDK and dev tooling.
 
-**Spec:** The Node reference app at `~/Workspace/Tryouts/Node/example-apps/examples/bills` (its `README.md`, `src/modules/bills/bill.controller.ts`, `src/modules/bills/bill.service.ts`, `src/common/bill.hooks.ts`, `src/app.setup.ts`, `src/modules/webhooks/webhook.*.ts`, `src/database/schema.ts`, `src/config/env.config.ts`, `.env.example`), and the installed `nomba-php-sdk` source at `/Users/nombauser/Workspace/Packages/nomba-php-sdk/src/{Bills,AirtimeData,Transactions,Requery}`. `examples/webhooks` (this repo) is the structural template to copy from.
+**Spec:** The Node reference app at `~/Workspace/Tryouts/Node/example-apps/examples/bills` (its `README.md`, `src/modules/bills/bill.controller.ts`, `src/modules/bills/bill.service.ts`, `src/common/bill.hooks.ts`, `src/app.setup.ts`, `src/modules/webhooks/webhook.*.ts`, `src/database/schema.ts`, `src/config/env.config.ts`, `.env.example`), and the installed `nomba-php-sdk` source at `/Users/nombauser/Workspace/Packages/nomba-php-sdk/src/{Bills,AirtimeData,Transactions,Requery}`. `webhooks` (this repo) is the structural template to copy from.
+
+**Branch note:** this repo now uses one branch per example against `NombaOSS/php-sdk-examples`' real `main` (governance files, CI, README base only — no `examples/` subfolder). This plan's branch (`examples/bills`, forked from `main`) does not itself contain a `webhooks/` folder — that now lives only on the separate, already-merged-or-in-review `examples/webhooks` branch/PR. Every "copy from `webhooks`" step below means: `git show examples/webhooks:webhooks/<path>` (or, if that branch has already merged into `main` by the time this plan runs, read it straight from `main`), not a local directory on this branch.
 
 ## Global Constraints
 
 - PHP namespace root for this app: `Nomba\BillsExample\` (autoloaded from `src/`), test namespace `Nomba\BillsExample\Tests\` (from `tests/`) — same convention as `Nomba\WebhooksExample\`.
-- Copy `src/Common/{Router.php,Response.php,Logger.php,HttpException.php,RouteNotFoundException.php}` from `examples/webhooks` **verbatim**, only changing the namespace line (`Nomba\WebhooksExample\Common` → `Nomba\BillsExample\Common`). `Logger.php` must keep routing all three log levels through `error_log()` (never `echo`/`STDERR` — this was a Critical bug fixed in `examples/global` and re-verified correct in `examples/webhooks`).
-- `Config\Env.php`: same structure as `examples/webhooks`'s (REQUIRED = `NOMBA_ACCOUNT_ID`, `NOMBA_CLIENT_ID`, `NOMBA_CLIENT_SECRET`, `NOMBA_WEBHOOK_SECRET`; `NOMBA_ENVIRONMENT` defaults to `sandbox`, one of `sandbox`/`production`). `databasePath` defaults to `./bills_example.db`. **No `$port` property** (removed from `examples/global` because nothing read it — do not reintroduce it; `composer start` hardcodes the port the same way `examples/webhooks` does).
-- `NombaClient.php` and `Database/Connection.php`: copied verbatim from `examples/webhooks`, namespace updated only.
+- Copy `src/Common/{Router.php,Response.php,Logger.php,HttpException.php,RouteNotFoundException.php}` from `webhooks` **verbatim**, only changing the namespace line (`Nomba\WebhooksExample\Common` → `Nomba\BillsExample\Common`). `Logger.php` must keep routing all three log levels through `error_log()` (never `echo`/`STDERR` — this was a Critical bug fixed in `global` and re-verified correct in `webhooks`).
+- `Config\Env.php`: same structure as `webhooks`'s (REQUIRED = `NOMBA_ACCOUNT_ID`, `NOMBA_CLIENT_ID`, `NOMBA_CLIENT_SECRET`, `NOMBA_WEBHOOK_SECRET`; `NOMBA_ENVIRONMENT` defaults to `sandbox`, one of `sandbox`/`production`). `databasePath` defaults to `./bills_example.db`. **No `$port` property** (removed from `global` because nothing read it — do not reintroduce it; `composer start` hardcodes the port the same way `webhooks` does).
+- `NombaClient.php` and `Database/Connection.php`: copied verbatim from `webhooks`, namespace updated only.
 - Every biller's V2 payment call (`Nomba\Bills\V2\{Electricity,Cable,Betting}`, `Nomba\AirtimeData\V2\{Airtime,Data}`) shares the identical shape: `pay($params, $options)` / `buy($params, $options)` where `$options` accepts only `onSuccess` and `onPending` (**no `onFailed` in this SDK**), `okCodes = ['00','200','201']`, `pendingCodes = ['201']`, `merchantTxRef` is the default idempotency key. A call throws `\Nomba\NombaException` on 4xx rejection (nothing happened), `\Nomba\OutcomeUnknownException` on timeout/network error/5xx (outcome genuinely unknown — never retry under a new `merchantTxRef`), and would throw `\Nomba\UnconfirmedOutcomeException` only if `onPending` were omitted (never the case here, since every call always supplies it).
-- Bill-reference lookup uses `\Nomba\Requery\V1\Requery::fetchParentTransaction(['merchantTxRef' => $billId])` — bills have no session-id concept, unlike bank transfers in `examples/webhooks`.
+- Bill-reference lookup uses `\Nomba\Requery\V1\Requery::fetchParentTransaction(['merchantTxRef' => $billId])` — bills have no session-id concept, unlike bank transfers in `webhooks`.
 - Customer subscription history has no dedicated SDK endpoint. It is a capped client-side scan over `\Nomba\Transactions\V1\Transactions::iterateParentTransactions()` (a real `\Generator` yielding one transaction at a time — confirmed via `Util::paginate`), matching on `customerBillerId`, capped at `SCAN_LIMIT = 500` scanned transactions and 5 matches by default — mirrors the Node reference exactly, `ponytail:`-style cap acknowledged, not a general index.
-- `public/index.php`'s generic `\Throwable` catch must log the real exception message via `Logger` but return a fixed `Response::error(500, 'Internal Server Error')` string to the caller, never `$e->getMessage()` in the response body. It must also catch `\Nomba\NombaException` (→ `Response::error($e->status, $e->description)`), `\Nomba\OutcomeUnknownException` (→ a `202` with a message saying not to retry under a new `merchantTxRef`), and defensively `\Nomba\UnconfirmedOutcomeException` (→ `Response::success($e->data)`) — same mapping as `examples/webhooks`.
-- `composer.json`: `name` = `"nomba/bills-example"`, `start` script = `"php -S 0.0.0.0:43903 -t public public/index.php"` (port **43903**, matching the Node reference app's own default and avoiding collision with `examples/webhooks`'s 43902 and `examples/global`'s 43905), `require` = `php >=8.1`, `ext-pdo_sqlite`, `nomba/nomba-php-sdk ^1.0`, `require-dev` = `phpstan/phpstan ^2.1`, `phpunit/phpunit ^10.5`, `test`/`lint` scripts identical to `examples/webhooks`.
-- `.env.example`: `NOMBA_ACCOUNT_ID`, `NOMBA_CLIENT_ID`, `NOMBA_CLIENT_SECRET`, `NOMBA_WEBHOOK_SECRET` (no real values), `NOMBA_ENVIRONMENT=sandbox`, `DATABASE_PATH=./bills_example.db`. No `PORT` var (the port is hardcoded in `composer start`, matching `examples/webhooks`'s convention, not the Node app's `PORT` env var).
+- `public/index.php`'s generic `\Throwable` catch must log the real exception message via `Logger` but return a fixed `Response::error(500, 'Internal Server Error')` string to the caller, never `$e->getMessage()` in the response body. It must also catch `\Nomba\NombaException` (→ `Response::error($e->status, $e->description)`), `\Nomba\OutcomeUnknownException` (→ a `202` with a message saying not to retry under a new `merchantTxRef`), and defensively `\Nomba\UnconfirmedOutcomeException` (→ `Response::success($e->data)`) — same mapping as `webhooks`.
+- `composer.json`: `name` = `"nomba/bills-example"`, `start` script = `"php -S 0.0.0.0:43903 -t public public/index.php"` (port **43903**, matching the Node reference app's own default and avoiding collision with `webhooks`'s 43902 and `global`'s 43905), `require` = `php >=8.1`, `ext-pdo_sqlite`, `nomba/nomba-php-sdk ^1.0`, `require-dev` = `phpstan/phpstan ^2.1`, `phpunit/phpunit ^10.5`, `test`/`lint` scripts identical to `webhooks`.
+- `.env.example`: `NOMBA_ACCOUNT_ID`, `NOMBA_CLIENT_ID`, `NOMBA_CLIENT_SECRET`, `NOMBA_WEBHOOK_SECRET` (no real values), `NOMBA_ENVIRONMENT=sandbox`, `DATABASE_PATH=./bills_example.db`. No `PORT` var (the port is hardcoded in `composer start`, matching `webhooks`'s convention, not the Node app's `PORT` env var).
 - Route table (exact paths and methods, mirroring the Node reference's `app.setup.ts`, all under `/v1` except `/health`):
   - `GET /v1/bills/electricity/providers`, `POST /v1/bills/electricity/lookup-meter`, `POST /v1/bills/electricity`, `GET /v1/bills/electricity/{billId}`
   - `GET /v1/bills/cable/plans`, `POST /v1/bills/cable/lookup-customer`, `POST /v1/bills/cable`
@@ -33,9 +35,9 @@
   - `GET /health` → always `{"status": "ok"}`, no SDK call, no DB access.
   - (The Node reference mounts bill-details lookup only once, under `/bills/electricity/{billId}` — not duplicated per biller — because `getBillDetails` is biller-agnostic (`fetchParentTransaction` by `merchantTxRef`). Mirror this exactly: one route, not five.)
 - `bill_payments` table (one row per payment attempt, across every biller): `id` (PK autoincrement), `biller_type` (TEXT, one of `electricity`/`cable`/`betting`/`airtime`/`data`), `reference` (TEXT NOT NULL UNIQUE — the `merchantTxRef`), `transaction_id` (TEXT, nullable), `status` (TEXT NOT NULL DEFAULT `'pending'`), `amount` (REAL, nullable — airtime/data purchases carry no `amount` field, only `productId`/network/phone), `request_payload` (TEXT), `response_payload` (TEXT), `created_at`/`updated_at` (TEXT, `CURRENT_TIMESTAMP`).
-- `webhook_deliveries` table: identical shape to `examples/webhooks`'s (`id`, `event_type`, `transaction_id`, `signature_valid` INTEGER NOT NULL, `payload` TEXT NOT NULL, `status` TEXT NOT NULL DEFAULT `'received'`, `error`, `created_at`).
-- Webhook events handled: `payment_success` → `status = 'success'`, `payment_failed` → `status = 'failed'` (bills only ever emit these two event types, unlike `payout_*` in `examples/webhooks`) — matched only on `transaction_id` (bills' webhook payload carries no `merchantTxRef`, unlike transfers'), since that's all the Node reference matches on.
-- Test fixtures: reuse the exact `nombaWithQueuedResponse`/`nombaWithQueuedServerError`/`nombaWithQueuedErrorResponse` scripted-transport pattern from `examples/webhooks/tests/Modules/Transfer/TransferServiceTest.php` (token response first, then a queued data/error/server-error response), using `\Nomba\MemoryTokenStore` and `retryDelayMs: 0`.
+- `webhook_deliveries` table: identical shape to `webhooks`'s (`id`, `event_type`, `transaction_id`, `signature_valid` INTEGER NOT NULL, `payload` TEXT NOT NULL, `status` TEXT NOT NULL DEFAULT `'received'`, `error`, `created_at`).
+- Webhook events handled: `payment_success` → `status = 'success'`, `payment_failed` → `status = 'failed'` (bills only ever emit these two event types, unlike `payout_*` in `webhooks`) — matched only on `transaction_id` (bills' webhook payload carries no `merchantTxRef`, unlike transfers'), since that's all the Node reference matches on.
+- Test fixtures: reuse the exact `nombaWithQueuedResponse`/`nombaWithQueuedServerError`/`nombaWithQueuedErrorResponse` scripted-transport pattern from `webhooks/tests/Modules/Transfer/TransferServiceTest.php` (token response first, then a queued data/error/server-error response), using `\Nomba\MemoryTokenStore` and `retryDelayMs: 0`.
 
 ## Review Focus
 
@@ -43,44 +45,44 @@
 - A webhook delivery whose `event_type` is unrecognized (not `payment_success`/`payment_failed`) must be logged and acknowledged (200), never thrown as an error — exercised in Task 7.
 - `getCustomerSubscriptionHistory` must stop scanning once either `maxResults` matches are found or `SCAN_LIMIT` transactions have been scanned, even if more pages exist — exercised in Task 5 with a fake generator yielding more than `SCAN_LIMIT` items.
 - A bill-details lookup (`GET /v1/bills/electricity/{billId}`) for a reference with no matching local row must still return the real requery result (not 404) — the local `UPDATE` is a best-effort refresh, not a precondition — exercised in Task 2.
-- Every bill-payment POST route must reject a non-positive `amount` and a missing `merchantTxRef` with a `400` before any SDK call, same as `examples/webhooks`'s `TransferController` — exercised per-biller in Task 6.
+- Every bill-payment POST route must reject a non-positive `amount` and a missing `merchantTxRef` with a `400` before any SDK call, same as `webhooks`'s `TransferController` — exercised per-biller in Task 6.
 
 ---
 
 ### Task 1: Scaffold & shared plumbing
 
 **Files:**
-- Create: `examples/bills/composer.json`, `examples/bills/.env.example`, `examples/bills/phpstan.neon`, `examples/bills/phpunit.xml`
-- Create: `examples/bills/src/Common/Router.php`, `Response.php`, `Logger.php`, `HttpException.php`, `RouteNotFoundException.php` (copied from `examples/webhooks`, namespace changed to `Nomba\BillsExample\Common`)
-- Create: `examples/bills/src/Config/Env.php` (adapted from `examples/webhooks`'s, `databasePath` default `./bills_example.db`)
-- Create: `examples/bills/src/NombaClient.php` (namespace changed to `Nomba\BillsExample`)
-- Create: `examples/bills/src/Database/Connection.php` (namespace changed), `examples/bills/src/Database/schema.sql`
-- Test: `examples/bills/tests/Common/LoggerTest.php`, `ResponseTest.php`, `RouterTest.php`, `examples/bills/tests/Config/EnvTest.php`, `examples/bills/tests/Database/ConnectionTest.php`, `examples/bills/tests/NombaClientTest.php` (all copied from `examples/webhooks`'s equivalents, namespace changed)
+- Create: `bills/composer.json`, `bills/.env.example`, `bills/phpstan.neon`, `bills/phpunit.xml`
+- Create: `bills/src/Common/Router.php`, `Response.php`, `Logger.php`, `HttpException.php`, `RouteNotFoundException.php` (copied from `webhooks`, namespace changed to `Nomba\BillsExample\Common`)
+- Create: `bills/src/Config/Env.php` (adapted from `webhooks`'s, `databasePath` default `./bills_example.db`)
+- Create: `bills/src/NombaClient.php` (namespace changed to `Nomba\BillsExample`)
+- Create: `bills/src/Database/Connection.php` (namespace changed), `bills/src/Database/schema.sql`
+- Test: `bills/tests/Common/LoggerTest.php`, `ResponseTest.php`, `RouterTest.php`, `bills/tests/Config/EnvTest.php`, `bills/tests/Database/ConnectionTest.php`, `bills/tests/NombaClientTest.php` (all copied from `webhooks`'s equivalents, namespace changed)
 
 **Interfaces:**
 - Produces: `Nomba\BillsExample\Common\{Router,Response,Logger,HttpException,RouteNotFoundException}`, `Nomba\BillsExample\Config\Env` (with `::load()`, `::fromArray(array $vars)`, public readonly `nombaAccountId`, `nombaClientId`, `nombaClientSecret`, `nombaEnvironment`, `nombaWebhookSecret`, `databasePath`), `Nomba\BillsExample\NombaClient::make(Env $env): \Nomba\Nomba`, `Nomba\BillsExample\Database\Connection::make(string $databasePath): \PDO` — every later task's module and test consumes these as-is.
 
-- [ ] **Step 1: Copy `examples/webhooks/src/Common/{Router,Response,Logger,HttpException,RouteNotFoundException}.php` into `examples/bills/src/Common/`, and their tests into `examples/bills/tests/Common/`, changing only the `namespace Nomba\WebhooksExample\Common` (and matching `Tests` namespace) line in each file to `Nomba\BillsExample\Common`.**
+- [ ] **Step 1: Copy `webhooks/src/Common/{Router,Response,Logger,HttpException,RouteNotFoundException}.php` into `bills/src/Common/`, and their tests into `bills/tests/Common/`, changing only the `namespace Nomba\WebhooksExample\Common` (and matching `Tests` namespace) line in each file to `Nomba\BillsExample\Common`.**
 
-- [ ] **Step 2: Create `examples/bills/src/Config/Env.php`** by copying `examples/webhooks/src/Config/Env.php`, changing the namespace to `Nomba\BillsExample\Config`, and changing the `databasePath` default from `'./webhooks_example.db'` to `'./bills_example.db'`. Copy `tests/Config/EnvTest.php` the same way, namespace changed.
+- [ ] **Step 2: Create `bills/src/Config/Env.php`** by copying `webhooks/src/Config/Env.php`, changing the namespace to `Nomba\BillsExample\Config`, and changing the `databasePath` default from `'./webhooks_example.db'` to `'./bills_example.db'`. Copy `tests/Config/EnvTest.php` the same way, namespace changed.
 
-- [ ] **Step 3: Create `examples/bills/src/NombaClient.php` and `examples/bills/src/Database/Connection.php`** by copying `examples/webhooks`'s versions verbatim except the namespace line. Copy `tests/NombaClientTest.php` and `tests/Database/ConnectionTest.php` the same way.
+- [ ] **Step 3: Create `bills/src/NombaClient.php` and `bills/src/Database/Connection.php`** by copying `webhooks`'s versions verbatim except the namespace line. Copy `tests/NombaClientTest.php` and `tests/Database/ConnectionTest.php` the same way.
 
-- [ ] **Step 4: Write `examples/bills/src/Database/schema.sql`** with the `bill_payments` and `webhook_deliveries` tables exactly as specified in Global Constraints (both `CREATE TABLE IF NOT EXISTS`, same idempotent-on-every-boot pattern as `examples/webhooks`'s `schema.sql`).
+- [ ] **Step 4: Write `bills/src/Database/schema.sql`** with the `bill_payments` and `webhook_deliveries` tables exactly as specified in Global Constraints (both `CREATE TABLE IF NOT EXISTS`, same idempotent-on-every-boot pattern as `webhooks`'s `schema.sql`).
 
-- [ ] **Step 5: Write `examples/bills/composer.json`** per Global Constraints: `name` `"nomba/bills-example"`, `description` "Electricity, cable TV, betting, airtime and data billers, plus webhook handling, using the Nomba PHP SDK", `require` (`php >=8.1`, `ext-pdo_sqlite`, `nomba/nomba-php-sdk ^1.0`), `require-dev` (`phpstan/phpstan ^2.1`, `phpunit/phpunit ^10.5`), `autoload` PSR-4 `Nomba\\BillsExample\\` → `src/`, `autoload-dev` PSR-4 `Nomba\\BillsExample\\Tests\\` → `tests/`, `scripts.start` = `"php -S 0.0.0.0:43903 -t public public/index.php"`, `scripts.test` = `"phpunit"`, `scripts.lint` = `"phpstan analyse"`.
+- [ ] **Step 5: Write `bills/composer.json`** per Global Constraints: `name` `"nomba/bills-example"`, `description` "Electricity, cable TV, betting, airtime and data billers, plus webhook handling, using the Nomba PHP SDK", `require` (`php >=8.1`, `ext-pdo_sqlite`, `nomba/nomba-php-sdk ^1.0`), `require-dev` (`phpstan/phpstan ^2.1`, `phpunit/phpunit ^10.5`), `autoload` PSR-4 `Nomba\\BillsExample\\` → `src/`, `autoload-dev` PSR-4 `Nomba\\BillsExample\\Tests\\` → `tests/`, `scripts.start` = `"php -S 0.0.0.0:43903 -t public public/index.php"`, `scripts.test` = `"phpunit"`, `scripts.lint` = `"phpstan analyse"`.
 
-- [ ] **Step 6: Write `examples/bills/.env.example`** and `examples/bills/phpstan.neon`/`phpunit.xml` by copying `examples/webhooks`'s (no `PORT` var; `DATABASE_PATH=./bills_example.db`; `phpstan.neon`/`phpunit.xml` need no app-specific changes beyond matching paths, which are already relative).
+- [ ] **Step 6: Write `bills/.env.example`** and `bills/phpstan.neon`/`phpunit.xml` by copying `webhooks`'s (no `PORT` var; `DATABASE_PATH=./bills_example.db`; `phpstan.neon`/`phpunit.xml` need no app-specific changes beyond matching paths, which are already relative).
 
 - [ ] **Step 7: Run `composer install`, then `composer test` and `composer lint`.**
 
-Run: `cd examples/bills && composer install && composer test && composer lint`
+Run: `cd bills && composer install && composer test && composer lint`
 Expected: All copied tests pass; PHPStan reports no errors.
 
 - [ ] **Step 8: Commit.**
 
 ```bash
-git add examples/bills
+git add bills
 git commit -m "feat(bills): scaffold shared plumbing (Common, Config, Database, NombaClient)"
 ```
 
@@ -89,8 +91,8 @@ git commit -m "feat(bills): scaffold shared plumbing (Common, Config, Database, 
 ### Task 2: BillsService — Electricity, and the shared payment/requery helpers
 
 **Files:**
-- Create: `examples/bills/src/Modules/Bills/BillsService.php`
-- Test: `examples/bills/tests/Modules/Bills/BillsServiceTest.php`
+- Create: `bills/src/Modules/Bills/BillsService.php`
+- Test: `bills/tests/Modules/Bills/BillsServiceTest.php`
 
 **Interfaces:**
 - Consumes: `Nomba\BillsExample\Config\Env`, `Nomba\BillsExample\Common\Logger` (Task 1).
@@ -127,10 +129,10 @@ public function testGetBillDetailsReturnsResultWhenNoLocalRowMatches(): void
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
 Expected: FAIL with "class BillsService not found"
 
-- [ ] **Step 3: Implement `BillsService`** in `examples/bills/src/Modules/Bills/BillsService.php`, namespace `Nomba\BillsExample\Modules\Bills`:
+- [ ] **Step 3: Implement `BillsService`** in `bills/src/Modules/Bills/BillsService.php`, namespace `Nomba\BillsExample\Modules\Bills`:
 
 ```php
 final class BillsService
@@ -173,7 +175,7 @@ final class BillsService
     // come out of this call -- only \Nomba\NombaException (rejected, 4xx) or
     // \Nomba\OutcomeUnknownException (outcome genuinely unknown) can, and both are caught here to
     // persist a row before re-throwing. Same shape as TransferService::initiateTransfer in
-    // examples/webhooks, generalized over $billerType since every biller's pay/buy call has this
+    // webhooks, generalized over $billerType since every biller's pay/buy call has this
     // identical onSuccess/onPending/exception shape (see this plan's Global Constraints).
     private function executePayment(string $billerType, \Closure $sdkCall, array $params): mixed
     {
@@ -229,13 +231,13 @@ final class BillsService
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
 Expected: PASS
 
 - [ ] **Step 5: Commit.**
 
 ```bash
-git add examples/bills/src/Modules/Bills/BillsService.php examples/bills/tests/Modules/Bills/BillsServiceTest.php
+git add bills/src/Modules/Bills/BillsService.php bills/tests/Modules/Bills/BillsServiceTest.php
 git commit -m "feat(bills): electricity biller, shared payment/requery helpers"
 ```
 
@@ -244,8 +246,8 @@ git commit -m "feat(bills): electricity biller, shared payment/requery helpers"
 ### Task 3: BillsService — Cable and Betting
 
 **Files:**
-- Modify: `examples/bills/src/Modules/Bills/BillsService.php`
-- Modify: `examples/bills/tests/Modules/Bills/BillsServiceTest.php`
+- Modify: `bills/src/Modules/Bills/BillsService.php`
+- Modify: `bills/tests/Modules/Bills/BillsServiceTest.php`
 
 **Interfaces:**
 - Consumes: `executePayment`/`upsertBillPayment` from Task 2.
@@ -255,7 +257,7 @@ git commit -m "feat(bills): electricity biller, shared payment/requery helpers"
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
 Expected: FAIL with "Call to undefined method BillsService::payCableBill/payBettingBill"
 
 - [ ] **Step 3: Add to `BillsService`:**
@@ -294,13 +296,13 @@ public function payBettingBill(array $params): mixed
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
 Expected: PASS
 
 - [ ] **Step 5: Commit.**
 
 ```bash
-git add examples/bills/src/Modules/Bills/BillsService.php examples/bills/tests/Modules/Bills/BillsServiceTest.php
+git add bills/src/Modules/Bills/BillsService.php bills/tests/Modules/Bills/BillsServiceTest.php
 git commit -m "feat(bills): cable and betting billers"
 ```
 
@@ -309,8 +311,8 @@ git commit -m "feat(bills): cable and betting billers"
 ### Task 4: BillsService — Airtime and Data
 
 **Files:**
-- Modify: `examples/bills/src/Modules/Bills/BillsService.php`
-- Modify: `examples/bills/tests/Modules/Bills/BillsServiceTest.php`
+- Modify: `bills/src/Modules/Bills/BillsService.php`
+- Modify: `bills/tests/Modules/Bills/BillsServiceTest.php`
 
 **Interfaces:**
 - Consumes: `executePayment`/`upsertBillPayment` from Task 2.
@@ -320,7 +322,7 @@ git commit -m "feat(bills): cable and betting billers"
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
 Expected: FAIL with "Call to undefined method BillsService::buyAirtime/buyData"
 
 - [ ] **Step 3: Add to `BillsService`:**
@@ -344,13 +346,13 @@ public function buyData(array $params): mixed
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
 Expected: PASS
 
 - [ ] **Step 5: Commit.**
 
 ```bash
-git add examples/bills/src/Modules/Bills/BillsService.php examples/bills/tests/Modules/Bills/BillsServiceTest.php
+git add bills/src/Modules/Bills/BillsService.php bills/tests/Modules/Bills/BillsServiceTest.php
 git commit -m "feat(bills): airtime and data billers"
 ```
 
@@ -359,8 +361,8 @@ git commit -m "feat(bills): airtime and data billers"
 ### Task 5: BillsService — customer subscription history
 
 **Files:**
-- Modify: `examples/bills/src/Modules/Bills/BillsService.php`
-- Modify: `examples/bills/tests/Modules/Bills/BillsServiceTest.php`
+- Modify: `bills/src/Modules/Bills/BillsService.php`
+- Modify: `bills/tests/Modules/Bills/BillsServiceTest.php`
 
 **Interfaces:**
 - Consumes: `\Nomba\Nomba::$transactions->iterateParentTransactions(): \Generator` (from `nomba-php-sdk`, confirmed real per Global Constraints).
@@ -387,7 +389,7 @@ public function testGetCustomerSubscriptionHistoryStopsAtScanLimit(): void
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
 Expected: FAIL with "Call to undefined method BillsService::getCustomerSubscriptionHistory"
 
 - [ ] **Step 3: Add to `BillsService`:**
@@ -424,13 +426,13 @@ public function getCustomerSubscriptionHistory(string $customerId, int $maxResul
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsServiceTest.php`
 Expected: PASS
 
 - [ ] **Step 5: Commit.**
 
 ```bash
-git add examples/bills/src/Modules/Bills/BillsService.php examples/bills/tests/Modules/Bills/BillsServiceTest.php
+git add bills/src/Modules/Bills/BillsService.php bills/tests/Modules/Bills/BillsServiceTest.php
 git commit -m "feat(bills): customer subscription history scan"
 ```
 
@@ -439,15 +441,15 @@ git commit -m "feat(bills): customer subscription history scan"
 ### Task 6: BillsController and front controller
 
 **Files:**
-- Create: `examples/bills/src/Modules/Bills/BillsController.php`
-- Create: `examples/bills/public/index.php`
-- Test: `examples/bills/tests/Modules/Bills/BillsControllerTest.php`
+- Create: `bills/src/Modules/Bills/BillsController.php`
+- Create: `bills/public/index.php`
+- Test: `bills/tests/Modules/Bills/BillsControllerTest.php`
 
 **Interfaces:**
 - Consumes: every `BillsService` method from Tasks 2-5; `Common\{Router,Response,HttpException,RouteNotFoundException,Logger}`, `Config\Env`, `Database\Connection`, `NombaClient` from Task 1.
 - Produces: `BillsController::__construct(BillsService $service, ?\Closure $readRawBody = null)` and one public method per route (below), each `(array $params): array`. `public/index.php` wires the full route table; no later task edits this file (Task 7 adds its own routes into the same file as its one remaining edit — see Task 7).
 
-- [ ] **Step 1: Write the failing tests** in `BillsControllerTest.php`, following `examples/webhooks/tests/Modules/Transfer/TransferControllerTest.php`'s pattern (`controllerWithBody`/`serviceWithQueuedResponse` helpers, a real `BillsService` backed by a scripted `\Nomba\Nomba` transport, since `BillsService` is `final`):
+- [ ] **Step 1: Write the failing tests** in `BillsControllerTest.php`, following `webhooks/tests/Modules/Transfer/TransferControllerTest.php`'s pattern (`controllerWithBody`/`serviceWithQueuedResponse` helpers, a real `BillsService` backed by a scripted `\Nomba\Nomba` transport, since `BillsService` is `final`):
 
 ```php
 // electricity
@@ -484,10 +486,10 @@ testGetCustomerSubscriptionHistoryPassesCustomerIdFromPathParam
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsControllerTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsControllerTest.php`
 Expected: FAIL with "class BillsController not found"
 
-- [ ] **Step 3: Implement `BillsController`** in `examples/bills/src/Modules/Bills/BillsController.php`, namespace `Nomba\BillsExample\Modules\Bills`. Validation per route, all returning `400 HttpException` before any `BillsService` call when violated:
+- [ ] **Step 3: Implement `BillsController`** in `bills/src/Modules/Bills/BillsController.php`, namespace `Nomba\BillsExample\Modules\Bills`. Validation per route, all returning `400 HttpException` before any `BillsService` call when violated:
 
   | Route | Required body/query/path fields and rules |
   | --- | --- |
@@ -510,26 +512,26 @@ Expected: FAIL with "class BillsController not found"
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Bills/BillsControllerTest.php`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Bills/BillsControllerTest.php`
 Expected: PASS
 
-- [ ] **Step 5: Write `examples/bills/public/index.php`**, copying `examples/webhooks/public/index.php`'s structure (env load → `Connection::make` → `NombaClient::make` → construct service/controller → build `Router` → register routes → dispatch → translate exceptions → log → respond), with:
+- [ ] **Step 5: Write `bills/public/index.php`**, copying `webhooks/public/index.php`'s structure (env load → `Connection::make` → `NombaClient::make` → construct service/controller → build `Router` → register routes → dispatch → translate exceptions → log → respond), with:
   - `$billsService = new BillsService($nomba, $db, new Logger('BillsService'));`
   - `$billsController = new BillsController($billsService);`
-  - The full bill route table from Global Constraints, each wired to its `BillsController` method (query/path params merged into `$params` exactly as `examples/webhooks`'s `array_merge($_GET, $pathParams)` does).
+  - The full bill route table from Global Constraints, each wired to its `BillsController` method (query/path params merged into `$params` exactly as `webhooks`'s `array_merge($_GET, $pathParams)` does).
   - `GET /health` → `['status' => 'ok']`.
-  - The same `catch` chain as `examples/webhooks`'s (`HttpException`, `RouteNotFoundException`, `\Nomba\UnconfirmedOutcomeException`, `\Nomba\NombaException`, `\Nomba\OutcomeUnknownException`, generic `\Throwable` → `Response::error(500, 'Internal Server Error')`, logging the real message via `Logger`), with the `OutcomeUnknownException` message text adapted to "bill payment" instead of "Transfer".
+  - The same `catch` chain as `webhooks`'s (`HttpException`, `RouteNotFoundException`, `\Nomba\UnconfirmedOutcomeException`, `\Nomba\NombaException`, `\Nomba\OutcomeUnknownException`, generic `\Throwable` → `Response::error(500, 'Internal Server Error')`, logging the real message via `Logger`), with the `OutcomeUnknownException` message text adapted to "bill payment" instead of "Transfer".
   - **Do not** wire webhook routes yet — Task 7 adds those two lines.
 
 - [ ] **Step 6: Manually smoke-test the server.**
 
-Run: `cd examples/bills && composer start &` then `curl http://localhost:43903/health` and `curl -X POST http://localhost:43903/v1/bills/electricity -H "Content-Type: application/json" -d '{}'`
+Run: `cd bills && composer start &` then `curl http://localhost:43903/health` and `curl -X POST http://localhost:43903/v1/bills/electricity -H "Content-Type: application/json" -d '{}'`
 Expected: `{"status":"ok"}`; the second call returns a `400` with a message naming the first missing required field.
 
 - [ ] **Step 7: Commit.**
 
 ```bash
-git add examples/bills/src/Modules/Bills/BillsController.php examples/bills/tests/Modules/Bills/BillsControllerTest.php examples/bills/public/index.php
+git add bills/src/Modules/Bills/BillsController.php bills/tests/Modules/Bills/BillsControllerTest.php bills/public/index.php
 git commit -m "feat(bills): BillsController and front controller"
 ```
 
@@ -538,15 +540,15 @@ git commit -m "feat(bills): BillsController and front controller"
 ### Task 7: Webhooks module
 
 **Files:**
-- Create: `examples/bills/src/Modules/Webhooks/WebhooksService.php`, `WebhooksController.php`
-- Modify: `examples/bills/public/index.php`
-- Test: `examples/bills/tests/Modules/Webhooks/WebhooksServiceTest.php`, `WebhooksControllerTest.php`
+- Create: `bills/src/Modules/Webhooks/WebhooksService.php`, `WebhooksController.php`
+- Modify: `bills/public/index.php`
+- Test: `bills/tests/Modules/Webhooks/WebhooksServiceTest.php`, `WebhooksControllerTest.php`
 
 **Interfaces:**
 - Consumes: `\PDO` (bill_payments/webhook_deliveries tables), `\Nomba\Webhook::verify()`, `Common\Logger`, `Common\HttpException` from Task 1.
 - Produces: `WebhooksService::__construct(\PDO $db, Logger $logger)`, `logDelivery(?array $event, string $rawBody, bool $signatureValid): int`, `markDeliveryProcessed(int $id): void`, `markDeliveryFailed(int $id, string $error): void`, `handleWebhookEvent(array $event): void`; `WebhooksController::__construct(WebhooksService $service, string $webhookSecret, Logger $logger, ?\Closure $readHeaders = null, ?\Closure $readRawBody = null)`, `handleNombaWebhook(): array`.
 
-- [ ] **Step 1: Write the failing tests**, adapted from `examples/webhooks`'s `WebhooksServiceTest`/`WebhooksControllerTest`:
+- [ ] **Step 1: Write the failing tests**, adapted from `webhooks`'s `WebhooksServiceTest`/`WebhooksControllerTest`:
 
 ```php
 // WebhooksServiceTest
@@ -565,22 +567,22 @@ testHandleWebhookEventIgnoresUnrecognizedEventType
 testHandleNombaWebhookRejectsInvalidSignature
 // expectException(HttpException::class) with 401
 testHandleNombaWebhookProcessesValidSignature
-// valid signature (built with \Nomba\Webhook's own signing, same helper examples/webhooks's
+// valid signature (built with \Nomba\Webhook's own signing, same helper webhooks's
 // WebhooksControllerTest uses) -> returns ['received' => true], webhook_deliveries row status 'processed'
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Webhooks`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Webhooks`
 Expected: FAIL with "class WebhooksService/WebhooksController not found"
 
-- [ ] **Step 3: Implement `WebhooksService`**, copying `examples/webhooks`'s `WebhooksService.php` structure, with `handleWebhookEvent`'s switch reduced to only `payment_success`/`payment_failed` (no `payout_*` cases — bills never emit those), and `upsertFromWebhook` matching **only on `transaction_id`** (never `merchantTxRef` — the bills webhook payload carries no `merchantTxRef`, unlike transfers', per Global Constraints), inserting a new row (`reference = transactionId`) when none matches, same as the Node reference's `webhook.service.ts`. Drop the `repush`/`\Nomba\Nomba` dependency entirely — the Node reference app has no repush route for bills, so `WebhooksService` here needs no `\Nomba\Nomba` constructor argument, only `\PDO` and `Logger`.
+- [ ] **Step 3: Implement `WebhooksService`**, copying `webhooks`'s `WebhooksService.php` structure, with `handleWebhookEvent`'s switch reduced to only `payment_success`/`payment_failed` (no `payout_*` cases — bills never emit those), and `upsertFromWebhook` matching **only on `transaction_id`** (never `merchantTxRef` — the bills webhook payload carries no `merchantTxRef`, unlike transfers', per Global Constraints), inserting a new row (`reference = transactionId`) when none matches, same as the Node reference's `webhook.service.ts`. Drop the `repush`/`\Nomba\Nomba` dependency entirely — the Node reference app has no repush route for bills, so `WebhooksService` here needs no `\Nomba\Nomba` constructor argument, only `\PDO` and `Logger`.
 
-- [ ] **Step 4: Implement `WebhooksController`**, copying `examples/webhooks`'s `WebhooksController.php` verbatim except: namespace, and drop the `repush` method entirely (no `/v1/webhooks/repush` route in this app — the Node reference has none for bills).
+- [ ] **Step 4: Implement `WebhooksController`**, copying `webhooks`'s `WebhooksController.php` verbatim except: namespace, and drop the `repush` method entirely (no `/v1/webhooks/repush` route in this app — the Node reference has none for bills).
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `cd examples/bills && vendor/bin/phpunit tests/Modules/Webhooks`
+Run: `cd bills && vendor/bin/phpunit tests/Modules/Webhooks`
 Expected: PASS
 
 - [ ] **Step 6: Wire the webhook route into `public/index.php`:**
@@ -594,13 +596,13 @@ $router->post('/v1/webhooks/nomba', fn (array $params): array => $webhooksContro
 
 - [ ] **Step 7: Manually smoke-test.**
 
-Run: `cd examples/bills && composer start &` then post a crafted (invalid-signature) payload to `/v1/webhooks/nomba`
+Run: `cd bills && composer start &` then post a crafted (invalid-signature) payload to `/v1/webhooks/nomba`
 Expected: `401` with message `Invalid webhook signature`.
 
 - [ ] **Step 8: Commit.**
 
 ```bash
-git add examples/bills/src/Modules/Webhooks examples/bills/tests/Modules/Webhooks examples/bills/public/index.php
+git add bills/src/Modules/Webhooks bills/tests/Modules/Webhooks bills/public/index.php
 git commit -m "feat(bills): webhook handling for payment_success/payment_failed"
 ```
 
@@ -609,27 +611,26 @@ git commit -m "feat(bills): webhook handling for payment_success/payment_failed"
 ### Task 8: README, root README, and CI
 
 **Files:**
-- Create: `examples/bills/README.md`
+- Create: `bills/README.md`
 - Modify: `README.md` (root)
-- Modify: `.github/workflows/ci.yml`
 
 **Interfaces:**
 - Consumes: nothing new — documents and wires in everything from Tasks 1-7.
 
-- [ ] **Step 1: Write `examples/bills/README.md`**, following `examples/webhooks/README.md`'s structure and tone (overview, project-structure tree, Requirements, Setup with the env var table, Scripts, Database section describing `bill_payments`/`webhook_deliveries`, full API reference per route with `curl` examples and field-rule tables, a "Bill payment outcomes" section mirroring webhooks' "Transfer outcomes" section — three real outcomes, no `onFailed` hook, reference `$nomba->requery->fetchParentTransaction` for pre-webhook lookups — a "Webhooks" section, a "Customer subscription history" section explaining the capped scan and its `ponytail:`-acknowledged limitation, Logging, Troubleshooting, License). Base the content directly on the Node reference's `README.md` at `~/Workspace/Tryouts/Node/example-apps/examples/bills/README.md`, adapted to this app's actual PHP file paths, route behavior and port (43903).
+This branch was forked from the real `NombaOSS/php-sdk-examples` repo's own `main` (not the old `examples/<name>` monorepo layout) — every example lives in its own top-level folder (`bills/`, not `examples/bills/`), and `.github/workflows/ci.yml` already auto-discovers any top-level `*/composer.json` and runs `composer validate --strict`, `composer install --prefer-dist --no-progress --no-scripts`, `composer audit`, then its `lint`/`analyse`/`test` scripts if defined — **no CI file edit is needed for this task**, only the two steps below.
 
-- [ ] **Step 2: Update the root `README.md`'s examples table** — `examples/bills`'s row already exists and reads correctly (confirmed in this plan's recon); verify it still matches what was actually built and adjust only if something changed (e.g. if Task 6/7 diverged from the one-sentence summary already there).
+- [ ] **Step 1: Write `bills/README.md`**, following `webhooks/README.md`'s structure and tone (overview, project-structure tree, Requirements, Setup with the env var table, Scripts, Database section describing `bill_payments`/`webhook_deliveries`, full API reference per route with `curl` examples and field-rule tables, a "Bill payment outcomes" section mirroring webhooks' "Transfer outcomes" section — three real outcomes, no `onFailed` hook, reference `$nomba->requery->fetchParentTransaction` for pre-webhook lookups — a "Webhooks" section, a "Customer subscription history" section explaining the capped scan and its `ponytail:`-acknowledged limitation, Logging, Troubleshooting, License). Base the content directly on the Node reference's `README.md` at `~/Workspace/Tryouts/Node/example-apps/examples/bills/README.md`, adapted to this app's actual PHP file paths, route behavior and port (43903).
 
-- [ ] **Step 3: Update `.github/workflows/ci.yml`'s matrix** to add `bills` to the `app` list (alongside `global`, `webhooks`), same `php-version: ['8.1', '8.2', '8.3']` matrix, same install/test/lint steps per app — mirror the exact pattern already used when `webhooks` was added to the matrix.
+- [ ] **Step 2: Add a `bills` entry to the root `README.md`'s "Examples" section** (a short bullet list, one line per example present on this branch — see how `examples/global`'s and `examples/webhooks`' own branches did this): `` - [`bills`](bills) — Electricity, cable TV, betting, airtime and data billers (lookup → pay → requery), a cross-biller customer subscription-history lookup, and webhook handling applied to bill payments. ``
 
-- [ ] **Step 4: Run the full suite one more time.**
+- [ ] **Step 3: Run the full suite one more time, and the same checks CI runs.**
 
-Run: `cd examples/bills && composer install && composer test && composer lint`
-Expected: All tests pass, PHPStan clean.
+Run: `cd bills && composer validate --strict && composer install && composer audit && composer test && composer lint`
+Expected: All tests pass, PHPStan clean, no security advisories.
 
-- [ ] **Step 5: Commit.**
+- [ ] **Step 4: Commit.**
 
 ```bash
-git add examples/bills/README.md README.md .github/workflows/ci.yml
-git commit -m "docs(bills): README, root README, CI matrix"
+git add bills/README.md README.md
+git commit -m "docs(bills): README and root README entry"
 ```
