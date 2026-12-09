@@ -49,6 +49,31 @@ final class WebhooksControllerTest extends TestCase
         $this->assertSame('rejected', $row['status']);
     }
 
+    /**
+     * \Nomba\Webhook::verify() can't distinguish a malformed body from a bad signature -- a
+     * non-JSON body simply fails its own json_decode and returns false -- so this must come out
+     * the same 401 path as any other invalid signature, regardless of what the headers say.
+     */
+    public function testHandleNombaWebhookRejectsMalformedJsonBody(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $controller = $this->controllerWithHeaders(
+            ['nomba-signature' => 'irrelevant', 'nomba-timestamp' => '123'],
+            rawBody: 'not json',
+            pdo: $pdo,
+        );
+
+        try {
+            $controller->handleNombaWebhook();
+            $this->fail('Expected HttpException');
+        } catch (HttpException $e) {
+            $this->assertSame(401, $e->statusCode);
+        }
+
+        $row = $pdo->query('SELECT status FROM webhook_deliveries ORDER BY id DESC LIMIT 1')->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('rejected', $row['status']);
+    }
+
     public function testHandleNombaWebhookAcceptsValidSignatureAndMarksDeliveryProcessed(): void
     {
         $pdo = Connection::make(':memory:');
