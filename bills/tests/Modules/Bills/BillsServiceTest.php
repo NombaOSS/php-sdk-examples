@@ -112,6 +112,54 @@ final class BillsServiceTest extends TestCase
         }
     }
 
+    public function testUpsertBillPaymentNormalPendingToSuccessTransitionStillUpdates(): void
+    {
+        $pdo = Connection::make(':memory:');
+
+        $pendingNomba = $this->nombaWithQueuedResponse(['id' => 'txn-1', 'status' => 'PENDING_BILLING'], responseCode: '201');
+        (new BillsService($pendingNomba, $pdo, new Logger('Test')))->payElectricityBill(self::PARAMS);
+
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('pending', $row['status']);
+        $this->assertSame('txn-1', $row['transaction_id']);
+
+        $successNomba = $this->nombaWithQueuedResponse(['id' => 'txn-1', 'status' => 'SUCCESS'], responseCode: '00');
+        (new BillsService($successNomba, $pdo, new Logger('Test')))->payElectricityBill(self::PARAMS);
+
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('success', $row['status']);
+        $this->assertSame('txn-1', $row['transaction_id']);
+    }
+
+    public function testUpsertBillPaymentDoesNotDowngradeAnAlreadySuccessfulRowOnDuplicateRetry(): void
+    {
+        $pdo = Connection::make(':memory:');
+
+        $successNomba = $this->nombaWithQueuedResponse(['id' => 'txn-1', 'status' => 'SUCCESS'], responseCode: '00');
+        (new BillsService($successNomba, $pdo, new Logger('Test')))->payElectricityBill(self::PARAMS);
+
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('success', $row['status']);
+        $this->assertSame('txn-1', $row['transaction_id']);
+
+        // A retry of the same merchantTxRef that Nomba now rejects as a duplicate -- this maps to a
+        // NombaException, i.e. upsertBillPayment is called again with status = 'failed' and
+        // transaction_id = null. The already-settled success row must survive that untouched: a
+        // retry can never discover more truth than the original success, so it must not be allowed
+        // to downgrade the row or erase its transaction_id (which the webhook matches on).
+        $failedNomba = $this->nombaWithQueuedErrorResponse(status: 409, code: '09', description: 'Duplicate reference');
+        try {
+            (new BillsService($failedNomba, $pdo, new Logger('Test')))->payElectricityBill(self::PARAMS);
+            $this->fail('expected a NombaException');
+        } catch (\Nomba\NombaException) {
+            // expected
+        }
+
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('success', $row['status']);
+        $this->assertSame('txn-1', $row['transaction_id']);
+    }
+
     public function testPayCableBillPersistsSuccessAndReturnsResult(): void
     {
         $pdo = Connection::make(':memory:');
@@ -373,8 +421,10 @@ final class BillsServiceTest extends TestCase
         // generator never advances to request a (missing) page 3. If the cap were missing or
         // broken, the loop would exhaust page 2, follow its cursor, and the transport stub would
         // be invoked a 4th time with an empty queue, raising instead of returning cleanly -- that
-        // is what actually proves the cap works, not just the call count (see sanity check in the
-        // task report).
+        // is what actually proves the cap works: removing SCAN_LIMIT (or raising it past 600) makes
+        // this test fail with an "empty queue" error from the transport stub below, rather than
+        // just changing an assertion -- so a regression that reintroduces unbounded scanning can't
+        // slip through by coincidentally keeping the result count the same.
         $page1 = array_fill(0, 300, ['customerBillerId' => 'no-match']);
         $page2 = array_fill(0, 300, ['customerBillerId' => 'no-match']);
 

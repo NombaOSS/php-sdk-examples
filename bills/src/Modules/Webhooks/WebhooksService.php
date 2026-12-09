@@ -87,7 +87,7 @@ final class WebhooksService
                  VALUES (:biller_type, :reference, :transaction_id, :status, :response_payload)'
             );
             $stmt->execute([
-                'biller_type' => 'unknown',
+                'biller_type' => null,
                 'reference' => $transactionId,
                 'transaction_id' => $transactionId,
                 'status' => $status,

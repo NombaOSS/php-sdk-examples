@@ -157,8 +157,8 @@ final class BillsService
             'INSERT INTO bill_payments (biller_type, reference, transaction_id, status, amount, request_payload, response_payload)
              VALUES (:biller_type, :reference, :transaction_id, :status, :amount, :request_payload, :response_payload)
              ON CONFLICT(reference) DO UPDATE SET
-                transaction_id = excluded.transaction_id,
-                status = excluded.status,
+                transaction_id = COALESCE(excluded.transaction_id, bill_payments.transaction_id),
+                status = CASE WHEN bill_payments.status = \'success\' THEN bill_payments.status ELSE excluded.status END,
                 response_payload = excluded.response_payload,
                 updated_at = CURRENT_TIMESTAMP'
         );

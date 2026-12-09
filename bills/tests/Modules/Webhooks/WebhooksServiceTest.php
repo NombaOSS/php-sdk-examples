@@ -66,6 +66,7 @@ final class WebhooksServiceTest extends TestCase
         $this->assertNotFalse($row, 'expected a new bill_payments row to be inserted');
         $this->assertSame('txn-new', $row['reference']);
         $this->assertSame('success', $row['status']);
+        $this->assertNull($row['biller_type']);
     }
 
     public function testHandleWebhookEventIgnoresUnrecognizedEventType(): void

@@ -1,9 +1,9 @@
 -- One row per bill payment attempt, across every biller. `reference` is the merchantTxRef
 -- the caller chose (the idempotency key); `transaction_id` is Nomba's own id (absent on a
--- pending result); airtime and data purchases carry no `amount`.
+-- pending result); data purchases carry no `amount` (they're bought by `productId` instead).
 CREATE TABLE IF NOT EXISTS bill_payments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    biller_type TEXT NOT NULL,
+    biller_type TEXT,
     reference TEXT NOT NULL UNIQUE,
     transaction_id TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
