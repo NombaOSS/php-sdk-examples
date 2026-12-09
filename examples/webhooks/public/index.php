@@ -59,6 +59,13 @@ try {
     ['status' => $status, 'body' => $body] = Response::success($e->data);
 } catch (\Nomba\NombaException $e) {
     ['status' => $status, 'body' => $body] = Response::error($e->status, $e->description);
+} catch (\Nomba\OutcomeUnknownException $e) {
+    // A timeout/network error/5xx/409 left the real outcome unknown -- not a definite failure, so not
+    // a 500: a 202 says "accepted, outcome not yet known" and tells the caller not to retry blindly.
+    ['status' => $status, 'body' => $body] = Response::error(
+        202,
+        'Transfer outcome unknown — do not retry with a new reference; check status via the webhook or a requery before retrying with the same merchantTxRef.'
+    );
 } catch (\Throwable $e) {
     $exceptionLogger->error($e->getMessage());
     ['status' => $status, 'body' => $body] = Response::error(500, 'Internal Server Error');

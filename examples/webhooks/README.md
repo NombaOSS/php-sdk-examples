@@ -98,7 +98,8 @@ statements) on every boot. Two tables:
 - `transfers` — one row per `initiateTransfer` call, keyed on `reference`
   (the `merchantTxRef` the caller chose). `transaction_id` is Nomba's own
   transfer id (absent on a pending result); `session_id` is what
-  `GET /v1/transfers/{transfer_id}` actually looks up by — see
+  `GET /v1/transfers/{transfer_id}` actually looks up by, but a pending row
+  very often has no `session_id` either — see
   [Transfer outcomes](#transfer-outcomes) and the
   [API reference](#api-reference) below.
 - `webhook_deliveries` — every webhook delivery, logged independent of
@@ -181,7 +182,11 @@ Looks up a transfer's current status, and refreshes the stored row with the
 latest status. **`{transfer_id}` is the session ID** returned when the
 transfer was created (under the response's `meta.sessionId` field), not the
 `merchantTxRef` you chose — `TransferService::getTransferDetails` calls the
-SDK's `requeryBySession($sessionId)`.
+SDK's `requeryBySession($sessionId)`. This only works once a session id is
+known; a pending transfer frequently has none yet (see
+[Transfer outcomes](#transfer-outcomes)), so for a pending row the webhook —
+matched on `merchantTxRef`, which you always have — is what actually settles
+it, not this route.
 
 ```bash
 curl http://localhost:43902/v1/transfers/<sessionId from the create response>
@@ -226,15 +231,15 @@ support a real `pendingCodes`/`onPending` path:
 | Outcome | What this app does |
 | --- | --- |
 | success (`onSuccess` hook fires) | Upserts the `transfers` row with `status = 'success'`, storing the transfer id and session id, and returns the result |
-| pending (`onPending` hook fires) | Upserts the `transfers` row with `status = 'pending'` (no transaction id yet — only the session id is known), and returns the result. **Wait for the webhook or requery `GET /v1/transfers/{transfer_id}`, never retry under a new `merchantTxRef`.** |
+| pending (`onPending` hook fires) | Upserts the `transfers` row with `status = 'pending'`. Per `Transfers::bankTransfer()`'s own docblock, `status` is the *only* field guaranteed on a `"201"` (processing) response — a session id (or transaction id) is often simply not there yet, so the row is frequently stored with `session_id = NULL`. **Do not requery by session id in that case — there's no session id to requery with.** The transfer's `merchantTxRef` is always known (the caller chose it), so wait for the webhook, which matches on `merchantTxRef` and will settle the row later. If you need to look the transaction up before the webhook arrives, use `$nomba->requery->fetchParentTransaction(['merchantTxRef' => ...])` instead (not wired up as a route here). Never retry `initiateTransfer` under a new `merchantTxRef` for a pending result. |
 | failed (`\Nomba\NombaException` is thrown) | Upserts the `transfers` row as `status = 'failed'`, logs a warning, and re-throws — the front controller then maps it to an error response via the SDK exception's own `status`/`description` |
+| outcome unknown (`\Nomba\OutcomeUnknownException` is thrown) | A timeout, network error, 5xx, or 409 left the true outcome unknown — it may have gone through anyway. Upserts the `transfers` row as `status = 'unknown'` (never `'failed'` — that would wrongly suggest a retry under a new reference is safe), logs a warning with the `merchantTxRef`, and re-throws. `public/index.php` maps this to a `202` (not a `500`), with a message saying not to retry under a new reference until the webhook or a requery confirms what happened. |
 
 Both hooks are always supplied to `bankTransfer()`, so `\Nomba\UnconfirmedOutcomeException`
 (thrown only when a `201` comes back with no `onPending` handler) can never
 actually come out of this call. `public/index.php` still catches it
 defensively and surfaces it as a `200` with the pending data, in case that
-ever changes. `\Nomba\OutcomeUnknownException` (timeout/5xx) is left
-unhandled here and falls through to the generic `500` path.
+ever changes.
 
 ## Webhooks
 
@@ -317,6 +322,7 @@ delivery still leaves a record of what was sent.
 | A Nomba API call throws | Wrong credentials, or `NOMBA_ENVIRONMENT` doesn't match the credential pair (sandbox vs. production), or bank transfer isn't enabled on the account |
 | Webhook always gets `401` | The dashboard's signature key and `NOMBA_WEBHOOK_SECRET` don't match, or you restarted the server after changing `.env` without it picking up the new value |
 | `GET /v1/transfers/{transfer_id}` 404s or errors with a `merchantTxRef` | That route looks up by **session ID**, not `merchantTxRef` — use the `meta.sessionId` from the create response instead |
+| A pending transfer never updates and has no `session_id` | Expected — a `"201"` response only guarantees `status`, not a session id. Wait for the webhook (matched on `merchantTxRef`); don't requery by session id, there's none to requery with |
 | A route 404s | Remember the `/v1` prefix (except `/health`) — routes aren't mounted at the bare path |
 
 ## License

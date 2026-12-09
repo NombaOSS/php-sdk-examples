@@ -73,6 +73,21 @@ final class TransferServiceTest extends TestCase
         }
     }
 
+    public function testInitiateTransferPersistsUnknownAndRethrowsOnOutcomeUnknown(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedServerError();
+        $service = new TransferService($nomba, $pdo, new Logger('Test'));
+
+        $this->expectException(\Nomba\OutcomeUnknownException::class);
+        try {
+            $service->initiateTransfer(self::PARAMS);
+        } finally {
+            $row = $pdo->query("SELECT * FROM transfers WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+            $this->assertSame('unknown', $row['status']);
+        }
+    }
+
     public function testGetTransferDetailsUpdatesExistingRowBySessionId(): void
     {
         $pdo = Connection::make(':memory:');
@@ -127,6 +142,35 @@ final class TransferServiceTest extends TestCase
             retryDelayMs: 0,
             transport: function () use (&$queue, $dataResponse): array {
                 return $queue ? array_shift($queue) : $dataResponse;
+            },
+        );
+    }
+
+    /**
+     * Builds a \Nomba\Nomba whose second (post-token) call answers a 500: a mutating call (bankTransfer has
+     * an idempotencyKey) is never auto-retried on a 5xx, so Nomba.php's send() throws OutcomeUnknownException
+     * directly after this one attempt -- same pattern nomba-php-sdk's own tests/IdempotencyTest.php uses.
+     */
+    private function nombaWithQueuedServerError(): \Nomba\Nomba
+    {
+        $tokenResponse = [200, json_encode(['code' => '00', 'description' => 'Success', 'data' => [
+            'businessId' => 'b',
+            'access_token' => 't',
+            'refresh_token' => 'r',
+            'expiresAt' => gmdate('Y-m-d\TH:i:s\Z', time() + 1800),
+        ]])];
+        $serverErrorResponse = [500, json_encode(['code' => '99', 'description' => 'Internal Server Error'])];
+
+        $queue = [$tokenResponse];
+
+        return new \Nomba\Nomba(
+            clientId: 'cid',
+            clientSecret: 'secret',
+            accountId: 'acc-1',
+            tokenStore: new MemoryTokenStore(),
+            retryDelayMs: 0,
+            transport: function () use (&$queue, $serverErrorResponse): array {
+                return $queue ? array_shift($queue) : $serverErrorResponse;
             },
         );
     }

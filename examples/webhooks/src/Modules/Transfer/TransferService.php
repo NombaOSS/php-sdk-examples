@@ -28,8 +28,8 @@ final class TransferService
     /**
      * onSuccess/onPending are always supplied, so \Nomba\UnconfirmedOutcomeException (thrown only
      * when a "201" response comes back with no onPending handler) can never come out of this call --
-     * only \Nomba\NombaException (rejected, 4xx) or \Nomba\OutcomeUnknownException (timeout/5xx,
-     * left unhandled here) can.
+     * only \Nomba\NombaException (rejected, 4xx) or \Nomba\OutcomeUnknownException (timeout/5xx/409,
+     * outcome genuinely unknown) can, and both are caught here to persist a row before re-throwing.
      */
     public function initiateTransfer(array $params): mixed
     {
@@ -49,6 +49,14 @@ final class TransferService
         } catch (\Nomba\NombaException $e) {
             $this->upsertTransfer($reference, $params, null, null, 'failed', json_encode(['code' => $e->nombaCode, 'message' => $e->description]));
             $this->logger->warn("Transfer {$reference} failed: [{$e->nombaCode}] {$e->description}");
+
+            throw $e;
+        } catch (\Nomba\OutcomeUnknownException $e) {
+            // A timeout/network error/5xx/409 left the real outcome unknown -- it may have gone through.
+            // Status 'unknown' (not 'failed') so nothing here suggests retrying under a new merchantTxRef
+            // is safe; only the webhook (matched on merchantTxRef) or a requery can settle this row.
+            $this->upsertTransfer($reference, $params, null, null, 'unknown', json_encode(['message' => $e->getMessage()]));
+            $this->logger->warn("Transfer {$reference} outcome unknown (idempotencyKey \"{$e->idempotencyKey}\"): {$e->getMessage()}");
 
             throw $e;
         }

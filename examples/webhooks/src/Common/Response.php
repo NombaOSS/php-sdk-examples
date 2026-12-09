@@ -9,6 +9,7 @@ final class Response
     // Only the codes this app returns; add more when a new one is used.
     private const REASON_PHRASES = [
         200 => 'OK',
+        202 => 'Accepted',
         400 => 'Bad Request',
         401 => 'Unauthorized',
         404 => 'Not Found',
