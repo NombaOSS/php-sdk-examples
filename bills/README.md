@@ -99,7 +99,8 @@ statements) on every boot. Two tables:
   `airtime`/`data`, or `unknown` for a webhook that arrives before any local
   row exists). Keyed on `reference` (the `merchantTxRef` you chose, the
   idempotency key). `transaction_id` is Nomba's own id, absent on a pending
-  result. `status`, `amount` (absent for airtime and data), and
+  result. `status`, `amount` (absent only for `data` purchases, which are
+  bought by `productId`), and
   `request_payload`/`response_payload` as JSON round out the row.
 - `webhook_deliveries` — one row per webhook delivery, logged regardless of
   whether the signature was valid or it matched a known payment — see
@@ -424,7 +425,7 @@ is an exception, not a callback.
 | Outcome | What this app does |
 | --- | --- |
 | success (`onSuccess` fires) | Upserts the `bill_payments` row with `status = 'success'`, stores the transaction id and response, and returns the result |
-| pending (`onPending` fires) | Upserts the row with `status = 'pending'`, storing the transaction id when Nomba returns one. **Wait for the webhook or a requery, and never retry under a new `merchantTxRef`.** The `merchantTxRef` is always known, so the webhook (matched on `transaction_id`) or `GET /v1/bills/electricity/{billId}` (which requeries by `merchantTxRef`) settles it |
+| pending (`onPending` fires) | Upserts the row with `status = 'pending'`, storing the transaction id when Nomba returns one. **Wait for the webhook, and never retry under a new `merchantTxRef`.** A requery via `GET /v1/bills/electricity/{billId}` refreshes only the stored `response_payload`; it never changes `status`, so the row stays `pending` until a matching webhook arrives. A webhook can only match this row by `transaction_id`, so a pending result that came back without a transaction id won't be settled by a later webhook: the webhook inserts a separate row and this one stays `pending` |
 | failed (`\Nomba\NombaException` is thrown) | Upserts the row as `status = 'failed'`, logs a warning, and re-throws. The front controller maps it to an error response using the SDK exception's own `status`/`description` |
 | outcome unknown (`\Nomba\OutcomeUnknownException` is thrown) | A timeout, network error, 5xx, or 409 left the true outcome unknown — it may have gone through anyway. Upserts the row as `status = 'unknown'` (never `'failed'`, which would wrongly suggest a retry under a new reference is safe), logs a warning, and re-throws. `public/index.php` maps this to a `202`, telling the caller not to retry under a new reference until the webhook or a requery confirms what happened |
 
@@ -507,7 +508,7 @@ verification, so a rejected delivery still leaves a record of what was sent.
 | Webhook always gets `401` | The dashboard's signature key and `NOMBA_WEBHOOK_SECRET` don't match, or you changed `.env` and didn't restart the server |
 | Webhook gets `500` with a valid signature | The body isn't valid JSON, or handling threw. The delivery is recorded with `status = 'failed'` and the error in `webhook_deliveries` |
 | Webhook never arrives | The tunnel isn't running, or the dashboard URL points at an old tunnel domain (ngrok's free URLs change on restart) |
-| A pending payment never updates | Expected until Nomba sends the webhook. Check the row with `GET /v1/bills/electricity/{billId}` (requery by `merchantTxRef`), and don't retry under a new reference |
+| A pending payment never updates | Expected until a matching webhook arrives. A requery via `GET /v1/bills/electricity/{billId}` (by `merchantTxRef`) only refreshes the stored response, not `status`. If the pending result had no transaction id, a later webhook can't match the row and won't settle it. Don't retry under a new reference |
 | `GET /v1/bills/electricity/{billId}` finds nothing | Pass the `merchantTxRef` you chose at creation, not a Nomba transaction id |
 | Customer history is missing an old payment | Expected past the scan window — see [`GET /v1/bills/customers/{customerId}/subscriptions`](#get-v1billscustomerscustomeridsubscriptions) |
 | A route 404s | Remember the `/v1` prefix — routes aren't mounted at the bare path |
