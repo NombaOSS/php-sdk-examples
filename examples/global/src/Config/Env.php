@@ -16,7 +16,6 @@ final class Env
     private const ENVIRONMENTS = ['sandbox', 'production'];
 
     private function __construct(
-        public readonly int $port,
         public readonly string $nombaAccountId,
         public readonly string $nombaClientId,
         public readonly string $nombaClientSecret,
@@ -61,7 +60,6 @@ final class Env
         }
 
         return new self(
-            port: (int) ($get('PORT') ?: '43905'),
             nombaAccountId: $get('NOMBA_ACCOUNT_ID') ?? '',
             nombaClientId: $get('NOMBA_CLIENT_ID') ?? '',
             nombaClientSecret: $get('NOMBA_CLIENT_SECRET') ?? '',

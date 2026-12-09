@@ -10,18 +10,20 @@ final class Logger
     {
     }
 
+    // All three levels go through error_log(): echo would write into the HTTP response body
+    // under PHP's built-in `php -S` server (there is no separate stdout per request), and
+    // STDERR is undefined under that SAPI, so error_log() is the one mechanism that reliably
+    // reaches the console/log destination under every PHP SAPI.
     public function log(string $message): void
     {
-        echo $this->format('LOG', $message) . PHP_EOL;
+        error_log($this->format('LOG', $message));
     }
 
     public function warn(string $message): void
     {
-        echo $this->format('WARN', $message) . PHP_EOL;
+        error_log($this->format('WARN', $message));
     }
 
-    // error_log() keeps error output separate from request/log output, and unlike STDERR
-    // works under every SAPI (STDERR is undefined under PHP's built-in cli-server workers).
     public function error(string $message): void
     {
         error_log($this->format('ERROR', $message));

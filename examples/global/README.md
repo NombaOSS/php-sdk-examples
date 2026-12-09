@@ -59,7 +59,6 @@ the database.
 
    | Variable | Required | Default | Description |
    | --- | --- | --- | --- |
-   | `PORT` | no | `43905` | Port `composer start` serves on |
    | `NOMBA_ACCOUNT_ID` | yes | — | Your Nomba parent account ID |
    | `NOMBA_CLIENT_ID` | yes | — | API client ID |
    | `NOMBA_CLIENT_SECRET` | yes | — | API client secret |
@@ -322,7 +321,7 @@ never from the callback body itself.
 
 To receive real webhooks/callbacks locally:
 
-1. Start a tunnel: `ngrok http 43905` (or your configured `PORT`).
+1. Start a tunnel: `ngrok http 43905` (the port `composer start` listens on).
 2. In the Nomba dashboard, under **Developer → Webhook Setup**, set the URL
    to `https://<your-tunnel-domain>/v1/webhooks/nomba`, and set the
    signature key to the same value as your `NOMBA_WEBHOOK_SECRET`. Subscribe

@@ -15,7 +15,6 @@ final class EnvTest extends TestCase
         'NOMBA_CLIENT_SECRET',
         'NOMBA_WEBHOOK_SECRET',
         'NOMBA_ENVIRONMENT',
-        'PORT',
         'DATABASE_PATH',
     ];
 
@@ -55,7 +54,6 @@ final class EnvTest extends TestCase
         putenv('NOMBA_CLIENT_SECRET=secret');
         putenv('NOMBA_WEBHOOK_SECRET=whsec');
         $env = Env::load();
-        $this->assertSame(43905, $env->port);
         $this->assertSame('sandbox', $env->nombaEnvironment);
         $this->assertSame('./global_example.db', $env->databasePath);
     }
@@ -82,7 +80,7 @@ final class EnvTest extends TestCase
             'NOMBA_CLIENT_ID=file-cid',
             'NOMBA_CLIENT_SECRET=file-secret',
             'NOMBA_WEBHOOK_SECRET=file-whsec',
-            'PORT=8080',
+            'DATABASE_PATH=./file-db.sqlite',
         ]));
         putenv('NOMBA_CLIENT_ID=real-cid');
 
@@ -90,7 +88,7 @@ final class EnvTest extends TestCase
 
         $this->assertSame('file-acc', $env->nombaAccountId);
         $this->assertSame('real-cid', $env->nombaClientId, 'real environment must win over .env');
-        $this->assertSame(8080, $env->port);
+        $this->assertSame('./file-db.sqlite', $env->databasePath);
     }
 
     public function testFromArrayValidatesLikeLoadWithoutTouchingTheEnvironment(): void

@@ -77,7 +77,7 @@ try {
     ['status' => $status, 'body' => $body] = Response::error($e->status, $e->description);
 } catch (\Throwable $e) {
     $exceptionLogger->error($e->getMessage());
-    ['status' => $status, 'body' => $body] = Response::error(500, $e->getMessage());
+    ['status' => $status, 'body' => $body] = Response::error(500, 'Internal Server Error');
 }
 
 $durationMs = (int) round((microtime(true) - $start) * 1000);
