@@ -1,4 +1,4 @@
-/vendor/
+vendor/
 .phpunit.cache/
 .phpunit.result.cache
 build/
@@ -6,3 +6,5 @@ build/
 .env.*
 !.env.example
 .DS_Store
+*.db
+*.db-journal
