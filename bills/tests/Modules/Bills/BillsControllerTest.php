@@ -88,6 +88,34 @@ final class BillsControllerTest extends TestCase
         $this->assertSame('txn-1', $result['id']);
     }
 
+    public function testLookupMeterRejectsMissingDisco(): void
+    {
+        $controller = $this->controllerWithBody(['customerId' => 'cust-1']);
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessageMatches('/disco/');
+        $controller->lookupMeter([]);
+    }
+
+    public function testLookupMeterRejectsMissingCustomerId(): void
+    {
+        $controller = $this->controllerWithBody(['disco' => 'ikeja-electric']);
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessageMatches('/customerId/');
+        $controller->lookupMeter([]);
+    }
+
+    public function testLookupMeterReachesServiceWhenValid(): void
+    {
+        $service = $this->serviceWithQueuedResponse('Jane Doe');
+        $controller = new BillsController($service, fn (): string => json_encode(['disco' => 'ikeja-electric', 'customerId' => 'cust-1']));
+
+        $result = $controller->lookupMeter([]);
+
+        $this->assertSame(['Jane Doe'], $result);
+    }
+
     // cable
 
     public function testPayCableRejectsMissingCustomerId(): void
@@ -121,6 +149,34 @@ final class BillsControllerTest extends TestCase
         $this->assertSame(['plans' => ['basic']], $result);
     }
 
+    public function testLookupCableCustomerRejectsMissingCableTvType(): void
+    {
+        $controller = $this->controllerWithBody(['customerId' => 'cust-1']);
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessageMatches('/cableTvType/');
+        $controller->lookupCableCustomer([]);
+    }
+
+    public function testLookupCableCustomerRejectsMissingCustomerId(): void
+    {
+        $controller = $this->controllerWithBody(['cableTvType' => 'dstv']);
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessageMatches('/customerId/');
+        $controller->lookupCableCustomer([]);
+    }
+
+    public function testLookupCableCustomerReachesServiceWhenValid(): void
+    {
+        $service = $this->serviceWithQueuedResponse('Jane Doe');
+        $controller = new BillsController($service, fn (): string => json_encode(['cableTvType' => 'dstv', 'customerId' => 'cust-1']));
+
+        $result = $controller->lookupCableCustomer([]);
+
+        $this->assertSame(['Jane Doe'], $result);
+    }
+
     // betting
 
     public function testPayBettingRejectsMissingPhoneNumber(): void
@@ -142,6 +198,34 @@ final class BillsControllerTest extends TestCase
         $result = $controller->payBetting([]);
 
         $this->assertSame('txn-1', $result['id']);
+    }
+
+    public function testLookupBettingCustomerRejectsMissingBettingProvider(): void
+    {
+        $controller = $this->controllerWithBody(['customerId' => 'cust-1']);
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessageMatches('/bettingProvider/');
+        $controller->lookupBettingCustomer([]);
+    }
+
+    public function testLookupBettingCustomerRejectsMissingCustomerId(): void
+    {
+        $controller = $this->controllerWithBody(['bettingProvider' => 'bet9ja']);
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessageMatches('/customerId/');
+        $controller->lookupBettingCustomer([]);
+    }
+
+    public function testLookupBettingCustomerReachesServiceWhenValid(): void
+    {
+        $service = $this->serviceWithQueuedResponse('Jane Doe');
+        $controller = new BillsController($service, fn (): string => json_encode(['bettingProvider' => 'bet9ja', 'customerId' => 'cust-1']));
+
+        $result = $controller->lookupBettingCustomer([]);
+
+        $this->assertSame(['Jane Doe'], $result);
     }
 
     // airtime
