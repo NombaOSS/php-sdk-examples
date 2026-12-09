@@ -60,6 +60,19 @@ final class EnvTest extends TestCase
         $this->assertSame('./global_example.db', $env->databasePath);
     }
 
+    public function testLoadRejectsInvalidNombaEnvironment(): void
+    {
+        putenv('NOMBA_ACCOUNT_ID=acc');
+        putenv('NOMBA_CLIENT_ID=cid');
+        putenv('NOMBA_CLIENT_SECRET=secret');
+        putenv('NOMBA_WEBHOOK_SECRET=whsec');
+        putenv('NOMBA_ENVIRONMENT=staging');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('NOMBA_ENVIRONMENT');
+        Env::load();
+    }
+
     public function testLoadFallsBackToDotEnvFileForMissingVars(): void
     {
         file_put_contents($this->tempDir . '/.env', implode("\n", [
