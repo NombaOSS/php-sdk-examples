@@ -366,7 +366,17 @@ final class BillsServiceTest extends TestCase
     public function testGetCustomerSubscriptionHistoryStopsAtScanLimit(): void
     {
         $pdo = Connection::make(':memory:');
-        $results = array_fill(0, 600, ['customerBillerId' => 'no-match']);
+        // Two pages of 300 non-matching rows each (600 total), BOTH with a non-empty cursor, so
+        // the SDK generator would happily fetch a third page on its own if nothing stopped it
+        // first. No third page is queued. SCAN_LIMIT = 500 must break the loop partway through
+        // page 2 (300 + 200 scanned) -- before page 2's results are even fully consumed, so the
+        // generator never advances to request a (missing) page 3. If the cap were missing or
+        // broken, the loop would exhaust page 2, follow its cursor, and the transport stub would
+        // be invoked a 4th time with an empty queue, raising instead of returning cleanly -- that
+        // is what actually proves the cap works, not just the call count (see sanity check in the
+        // task report).
+        $page1 = array_fill(0, 300, ['customerBillerId' => 'no-match']);
+        $page2 = array_fill(0, 300, ['customerBillerId' => 'no-match']);
 
         $tokenResponse = [200, json_encode(['code' => '00', 'description' => 'Success', 'data' => [
             'businessId' => 'b',
@@ -374,9 +384,10 @@ final class BillsServiceTest extends TestCase
             'refresh_token' => 'r',
             'expiresAt' => gmdate('Y-m-d\TH:i:s\Z', time() + 1800),
         ]])];
-        $pageResponse = [200, json_encode(['code' => '00', 'description' => 'ok', 'data' => ['results' => $results, 'cursor' => '']])];
+        $page1Response = [200, json_encode(['code' => '00', 'description' => 'ok', 'data' => ['results' => $page1, 'cursor' => 'page-2-token']])];
+        $page2Response = [200, json_encode(['code' => '00', 'description' => 'ok', 'data' => ['results' => $page2, 'cursor' => 'page-3-token']])];
 
-        $queue = [$tokenResponse];
+        $queue = [$tokenResponse, $page1Response, $page2Response];
         $callCount = 0;
         $nomba = new \Nomba\Nomba(
             clientId: 'cid',
@@ -384,9 +395,12 @@ final class BillsServiceTest extends TestCase
             accountId: 'acc-1',
             tokenStore: new MemoryTokenStore(),
             retryDelayMs: 0,
-            transport: function () use (&$queue, $pageResponse, &$callCount): array {
+            transport: function () use (&$queue, &$callCount): array {
                 $callCount++;
-                return $queue ? array_shift($queue) : $pageResponse;
+                if (!$queue) {
+                    throw new \RuntimeException('transport called more times than expected (queue exhausted) -- scan was not capped');
+                }
+                return array_shift($queue);
             },
         );
         $service = new BillsService($nomba, $pdo, new Logger('Test'));
@@ -394,9 +408,9 @@ final class BillsServiceTest extends TestCase
         $result = $service->getCustomerSubscriptionHistory('meter-123');
 
         $this->assertSame([], $result);
-        // 1 token call + 1 page call: cursor "" means the generator never asks for a next page,
-        // so the scan cap is what stops the loop, not the number of HTTP calls available.
-        $this->assertSame(2, $callCount);
+        // 1 token call + page 1 + page 2, and no more: the cap must stop the scan before the
+        // generator follows page 2's cursor, even though a (uncalled) page 3 was never queued.
+        $this->assertSame(3, $callCount);
     }
 
     /**
