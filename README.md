@@ -34,8 +34,8 @@ actually working from, since both follow it.
 Each example folder has: a `composer.json` with a committed `composer.lock`,
 a `README.md` explaining what it demonstrates and how to run it, and a
 `.env.example` listing the variables it needs with no real values. CI installs
-each example with `composer install` on PHP 8.1, 8.2 and 8.3, then runs its
-`lint` (PHPStan) and `test` (PHPUnit) scripts.
+and tests each example as it's added; currently that's `examples/global`, on
+PHP 8.1, 8.2 and 8.3, running its `lint` (PHPStan) and `test` (PHPUnit) scripts.
 
 ## Running an example
 
