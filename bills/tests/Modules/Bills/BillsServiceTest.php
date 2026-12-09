@@ -21,6 +21,23 @@ final class BillsServiceTest extends TestCase
         'merchantTxRef' => 'ref-1',
     ];
 
+    private const CABLE_PARAMS = [
+        'cableTvType' => 'dstv',
+        'customerId' => 'cust-1',
+        'amount' => 500,
+        'payerName' => 'Jane Doe',
+        'merchantTxRef' => 'ref-1',
+    ];
+
+    private const BETTING_PARAMS = [
+        'bettingProvider' => 'bet9ja',
+        'customerId' => 'cust-1',
+        'phoneNumber' => '08010000000',
+        'amount' => 500,
+        'payerName' => 'Jane Doe',
+        'merchantTxRef' => 'ref-1',
+    ];
+
     public function testPayElectricityBillPersistsSuccessAndReturnsResult(): void
     {
         $pdo = Connection::make(':memory:');
@@ -78,6 +95,100 @@ final class BillsServiceTest extends TestCase
         } finally {
             $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
             $this->assertSame('unknown', $row['status']);
+        }
+    }
+
+    public function testPayCableBillPersistsSuccessAndReturnsResult(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse(['id' => 'txn-1', 'status' => 'SUCCESS'], responseCode: '00');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->payCableBill(self::CABLE_PARAMS);
+
+        $this->assertSame('txn-1', $result['id']);
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('cable', $row['biller_type']);
+        $this->assertSame('success', $row['status']);
+        $this->assertSame('txn-1', $row['transaction_id']);
+    }
+
+    public function testPayCableBillPersistsPendingWithoutThrowing(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse(['id' => 'txn-2', 'status' => 'PENDING_BILLING'], responseCode: '201');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->payCableBill(['merchantTxRef' => 'ref-2'] + self::CABLE_PARAMS);
+
+        $this->assertSame('txn-2', $result['id']);
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-2'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('cable', $row['biller_type']);
+        $this->assertSame('pending', $row['status']);
+        $this->assertSame('txn-2', $row['transaction_id']);
+    }
+
+    public function testPayCableBillPersistsFailedAndRethrows(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedErrorResponse(status: 400, code: '01', description: 'Invalid smartcard number');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $this->expectException(\Nomba\NombaException::class);
+        try {
+            $service->payCableBill(self::CABLE_PARAMS);
+        } finally {
+            $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+            $this->assertSame('cable', $row['biller_type']);
+            $this->assertSame('failed', $row['status']);
+            $this->assertNull($row['transaction_id']);
+        }
+    }
+
+    public function testPayBettingBillPersistsSuccessAndReturnsResult(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse(['id' => 'txn-1', 'status' => 'SUCCESS'], responseCode: '00');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->payBettingBill(self::BETTING_PARAMS);
+
+        $this->assertSame('txn-1', $result['id']);
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('betting', $row['biller_type']);
+        $this->assertSame('success', $row['status']);
+        $this->assertSame('txn-1', $row['transaction_id']);
+    }
+
+    public function testPayBettingBillPersistsPendingWithoutThrowing(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedResponse(['id' => 'txn-2', 'status' => 'PENDING_BILLING'], responseCode: '201');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $result = $service->payBettingBill(['merchantTxRef' => 'ref-2'] + self::BETTING_PARAMS);
+
+        $this->assertSame('txn-2', $result['id']);
+        $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-2'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame('betting', $row['biller_type']);
+        $this->assertSame('pending', $row['status']);
+        $this->assertSame('txn-2', $row['transaction_id']);
+    }
+
+    public function testPayBettingBillPersistsFailedAndRethrows(): void
+    {
+        $pdo = Connection::make(':memory:');
+        $nomba = $this->nombaWithQueuedErrorResponse(status: 400, code: '01', description: 'Invalid customer id');
+        $service = new BillsService($nomba, $pdo, new Logger('Test'));
+
+        $this->expectException(\Nomba\NombaException::class);
+        try {
+            $service->payBettingBill(self::BETTING_PARAMS);
+        } finally {
+            $row = $pdo->query("SELECT * FROM bill_payments WHERE reference = 'ref-1'")->fetch(\PDO::FETCH_ASSOC);
+            $this->assertSame('betting', $row['biller_type']);
+            $this->assertSame('failed', $row['status']);
+            $this->assertNull($row['transaction_id']);
         }
     }
 

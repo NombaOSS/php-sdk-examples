@@ -32,6 +32,36 @@ final class BillsService
         return $this->executePayment('electricity', fn (array $options) => $this->nomba->electricity->payElectricity($params, $options), $params);
     }
 
+    public function listCablePlans(string $cableTvType): ?array
+    {
+        return $this->nomba->billCable->getCablePlans($cableTvType);
+    }
+
+    public function lookupCableCustomer(string $cableTvType, string $customerId): ?string
+    {
+        return $this->nomba->billCable->lookupCustomer(['cableTvType' => $cableTvType, 'customerId' => $customerId]);
+    }
+
+    public function payCableBill(array $params): mixed
+    {
+        return $this->executePayment('cable', fn (array $options) => $this->nomba->cable->subscribeCableTv($params, $options), $params);
+    }
+
+    public function listBettingProviders(): ?array
+    {
+        return $this->nomba->billBetting->getBettingProviders();
+    }
+
+    public function lookupBettingCustomer(string $bettingProvider, string $customerId): ?string
+    {
+        return $this->nomba->billBetting->lookupCustomer(['providerId' => $bettingProvider, 'customerId' => $customerId]);
+    }
+
+    public function payBettingBill(array $params): mixed
+    {
+        return $this->executePayment('betting', fn (array $options) => $this->nomba->betting->payBetting($params, $options), $params);
+    }
+
     public function getBillDetails(string $billId): ?array
     {
         $result = $this->nomba->requery->fetchParentTransaction(['merchantTxRef' => $billId]);
