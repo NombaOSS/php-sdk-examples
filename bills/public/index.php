@@ -17,42 +17,6 @@ use Nomba\BillsExample\Modules\Webhooks\WebhooksController;
 use Nomba\BillsExample\Modules\Webhooks\WebhooksService;
 use Nomba\BillsExample\NombaClient;
 
-$env = Env::load();
-$db = Connection::make($env->databasePath);
-$nomba = NombaClient::make($env);
-
-$billsService = new BillsService($nomba, $db, new Logger('BillsService'));
-$billsController = new BillsController($billsService);
-
-$webhooksService = new WebhooksService($db, new Logger('WebhooksService'));
-$webhooksController = new WebhooksController($webhooksService, $env->nombaWebhookSecret, new Logger('WebhooksService'));
-
-$router = new Router();
-
-$router->get('/v1/bills/electricity/providers', fn (array $params): array => $billsController->listElectricityProviders($params));
-$router->post('/v1/bills/electricity/lookup-meter', fn (array $params): array => $billsController->lookupMeter($params));
-$router->post('/v1/bills/electricity', fn (array $params): array => $billsController->payElectricity($params));
-$router->get('/v1/bills/electricity/{billId}', fn (array $params): array => $billsController->getBillDetails($params));
-
-$router->get('/v1/bills/cable/plans', fn (array $params): array => $billsController->listCablePlans($params));
-$router->post('/v1/bills/cable/lookup-customer', fn (array $params): array => $billsController->lookupCableCustomer($params));
-$router->post('/v1/bills/cable', fn (array $params): array => $billsController->payCable($params));
-
-$router->get('/v1/bills/betting/providers', fn (array $params): array => $billsController->listBettingProviders($params));
-$router->post('/v1/bills/betting/lookup-customer', fn (array $params): array => $billsController->lookupBettingCustomer($params));
-$router->post('/v1/bills/betting', fn (array $params): array => $billsController->payBetting($params));
-
-$router->post('/v1/bills/airtime', fn (array $params): array => $billsController->buyAirtime($params));
-
-$router->get('/v1/bills/data/plans/{network}', fn (array $params): array => $billsController->listDataPlans($params));
-$router->post('/v1/bills/data', fn (array $params): array => $billsController->buyData($params));
-
-$router->get('/v1/bills/customers/{customerId}/subscriptions', fn (array $params): array => $billsController->getCustomerSubscriptionHistory($params));
-
-$router->post('/v1/webhooks/nomba', fn (array $params): array => $webhooksController->handleNombaWebhook());
-
-$router->get('/health', fn (array $params): array => ['status' => 'ok']);
-
 $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 
@@ -60,6 +24,42 @@ $start = microtime(true);
 $exceptionLogger = new Logger('ExceptionHandler');
 
 try {
+    $env = Env::load();
+    $db = Connection::make($env->databasePath);
+    $nomba = NombaClient::make($env);
+
+    $billsService = new BillsService($nomba, $db, new Logger('BillsService'));
+    $billsController = new BillsController($billsService);
+
+    $webhooksService = new WebhooksService($db, new Logger('WebhooksService'));
+    $webhooksController = new WebhooksController($webhooksService, $env->nombaWebhookSecret, new Logger('WebhooksService'));
+
+    $router = new Router();
+
+    $router->get('/v1/bills/electricity/providers', fn (array $params): array => $billsController->listElectricityProviders($params));
+    $router->post('/v1/bills/electricity/lookup-meter', fn (array $params): array => $billsController->lookupMeter($params));
+    $router->post('/v1/bills/electricity', fn (array $params): array => $billsController->payElectricity($params));
+    $router->get('/v1/bills/electricity/{billId}', fn (array $params): array => $billsController->getBillDetails($params));
+
+    $router->get('/v1/bills/cable/plans', fn (array $params): array => $billsController->listCablePlans($params));
+    $router->post('/v1/bills/cable/lookup-customer', fn (array $params): array => $billsController->lookupCableCustomer($params));
+    $router->post('/v1/bills/cable', fn (array $params): array => $billsController->payCable($params));
+
+    $router->get('/v1/bills/betting/providers', fn (array $params): array => $billsController->listBettingProviders($params));
+    $router->post('/v1/bills/betting/lookup-customer', fn (array $params): array => $billsController->lookupBettingCustomer($params));
+    $router->post('/v1/bills/betting', fn (array $params): array => $billsController->payBetting($params));
+
+    $router->post('/v1/bills/airtime', fn (array $params): array => $billsController->buyAirtime($params));
+
+    $router->get('/v1/bills/data/plans/{network}', fn (array $params): array => $billsController->listDataPlans($params));
+    $router->post('/v1/bills/data', fn (array $params): array => $billsController->buyData($params));
+
+    $router->get('/v1/bills/customers/{customerId}/subscriptions', fn (array $params): array => $billsController->getCustomerSubscriptionHistory($params));
+
+    $router->post('/v1/webhooks/nomba', fn (array $params): array => $webhooksController->handleNombaWebhook());
+
+    $router->get('/health', fn (array $params): array => ['status' => 'ok']);
+
     [$handler, $pathParams] = $router->match($method, $path);
     $data = $handler(array_merge($_GET, $pathParams));
     ['status' => $status, 'body' => $body] = Response::success($data);

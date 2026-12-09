@@ -84,7 +84,7 @@ final class EnvTest extends TestCase
         ]));
         putenv('NOMBA_CLIENT_ID=real-cid');
 
-        $env = Env::load();
+        $env = Env::load($this->tempDir . '/.env');
 
         $this->assertSame('file-acc', $env->nombaAccountId);
         $this->assertSame('real-cid', $env->nombaClientId, 'real environment must win over .env');

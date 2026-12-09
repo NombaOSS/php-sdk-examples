@@ -25,9 +25,14 @@ final class Env
     ) {
     }
 
-    public static function load(): self
+    /**
+     * $dotEnvPath defaults to the project's own .env (resolved from this file's location, not
+     * getcwd() -- under `php -S ... -t public`, the working directory is `public/`, so a
+     * cwd-relative path would never find it). Override only in tests.
+     */
+    public static function load(?string $dotEnvPath = null): self
     {
-        self::loadDotEnv(getcwd() . '/.env');
+        self::loadDotEnv($dotEnvPath ?? dirname(__DIR__, 2) . '/.env');
 
         return self::fromSource(static fn (string $key): ?string => self::get($key));
     }
