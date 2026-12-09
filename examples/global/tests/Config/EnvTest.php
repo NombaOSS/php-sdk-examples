@@ -93,6 +93,13 @@ final class EnvTest extends TestCase
         $this->assertSame(8080, $env->port);
     }
 
+    public function testFromArrayValidatesLikeLoadWithoutTouchingTheEnvironment(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageMatches('/NOMBA_ACCOUNT_ID.*NOMBA_WEBHOOK_SECRET/s');
+        Env::fromArray(['NOMBA_CLIENT_ID' => 'cid', 'NOMBA_CLIENT_SECRET' => 'secret']);
+    }
+
     private function clearVars(): void
     {
         foreach (self::VARS as $var) {

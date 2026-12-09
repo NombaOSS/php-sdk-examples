@@ -30,14 +30,26 @@ final class Env
     {
         self::loadDotEnv(getcwd() . '/.env');
 
+        return self::fromSource(static fn (string $key): ?string => self::get($key));
+    }
+
+    /** Same validation as load(), but reads from the given vars instead of the real environment. */
+    public static function fromArray(array $vars): self
+    {
+        return self::fromSource(static fn (string $key): ?string => isset($vars[$key]) ? (string) $vars[$key] : null);
+    }
+
+    /** @param \Closure(string): ?string $get */
+    private static function fromSource(\Closure $get): self
+    {
         $invalid = [];
         foreach (self::REQUIRED as $key) {
-            if ((self::get($key) ?? '') === '') {
+            if (($get($key) ?? '') === '') {
                 $invalid[] = $key;
             }
         }
 
-        $environment = self::get('NOMBA_ENVIRONMENT') ?? '';
+        $environment = $get('NOMBA_ENVIRONMENT') ?? '';
         if ($environment === '') {
             $environment = 'sandbox';
         } elseif (!in_array($environment, self::ENVIRONMENTS, true)) {
@@ -49,13 +61,13 @@ final class Env
         }
 
         return new self(
-            port: (int) (self::get('PORT') ?: '43905'),
-            nombaAccountId: self::get('NOMBA_ACCOUNT_ID') ?? '',
-            nombaClientId: self::get('NOMBA_CLIENT_ID') ?? '',
-            nombaClientSecret: self::get('NOMBA_CLIENT_SECRET') ?? '',
+            port: (int) ($get('PORT') ?: '43905'),
+            nombaAccountId: $get('NOMBA_ACCOUNT_ID') ?? '',
+            nombaClientId: $get('NOMBA_CLIENT_ID') ?? '',
+            nombaClientSecret: $get('NOMBA_CLIENT_SECRET') ?? '',
             nombaEnvironment: $environment,
-            nombaWebhookSecret: self::get('NOMBA_WEBHOOK_SECRET') ?? '',
-            databasePath: self::get('DATABASE_PATH') ?: './global_example.db',
+            nombaWebhookSecret: $get('NOMBA_WEBHOOK_SECRET') ?? '',
+            databasePath: $get('DATABASE_PATH') ?: './global_example.db',
         );
     }
 
