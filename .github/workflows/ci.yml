@@ -10,11 +10,12 @@ permissions:
 
 jobs:
   ci:
-    name: ci (global, PHP ${{ matrix.php-version }})
+    name: ci (${{ matrix.app }}, PHP ${{ matrix.php-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        app: [global, webhooks]
         php-version: ['8.1', '8.2', '8.3']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,8 +26,8 @@ jobs:
           php-version: ${{ matrix.php-version }}
           extensions: curl, json, pdo_sqlite
       - name: Install dependencies
-        run: composer install --working-dir=examples/global --no-interaction --prefer-dist
+        run: composer install --working-dir=examples/${{ matrix.app }} --no-interaction --prefer-dist
       - name: Lint (PHPStan)
-        run: composer run lint --working-dir=examples/global
+        run: composer run lint --working-dir=examples/${{ matrix.app }}
       - name: Test (PHPUnit)
-        run: composer run test --working-dir=examples/global
+        run: composer run test --working-dir=examples/${{ matrix.app }}
